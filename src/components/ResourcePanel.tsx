@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowDown, ArrowUp, Check, ChevronsUpDown, Copy, RotateCw } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, ChevronsUpDown, Copy, RotateCw, ScrollText } from 'lucide-react'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -41,6 +41,7 @@ export function ResourcePanel({
   stale,
   onRetry,
   onSelectPod,
+  onOpenYaml,
 }: {
   tree: ResourceTree | undefined
   loading: boolean
@@ -48,6 +49,7 @@ export function ResourcePanel({
   stale: boolean
   onRetry: () => void
   onSelectPod: (node: ResourceNode) => void
+  onOpenYaml: (node: ResourceNode) => void
 }) {
   const groups = useMemo(() => groupByKind(tree?.nodes ?? []), [tree])
   const [activeKind, setActiveKind] = useState<string>()
@@ -77,6 +79,7 @@ export function ResourcePanel({
               group={active}
               stale={stale}
               onSelectPod={onSelectPod}
+              onOpenYaml={onOpenYaml}
             />
           )}
         </div>
@@ -147,10 +150,12 @@ function KindTable({
   group,
   stale,
   onSelectPod,
+  onOpenYaml,
 }: {
   group: KindGroup
   stale: boolean
   onSelectPod: (node: ResourceNode) => void
+  onOpenYaml: (node: ResourceNode) => void
 }) {
   const specs = useMemo(() => columnsFor(group.kind, group.nodes), [group.kind, group.nodes])
   const [filter, setFilter] = useState('')
@@ -275,8 +280,8 @@ function KindTable({
             specs={visibleSpecs}
             template={template}
             prefix={prefix}
-            clickable={group.kind === 'Pod'}
-            onSelect={onSelectPod}
+            onOpenYaml={onOpenYaml}
+            onOpenLogs={group.kind === 'Pod' ? onSelectPod : undefined}
           />
         ))
       )}
@@ -299,15 +304,16 @@ function ResourceRow({
   specs,
   template,
   prefix,
-  clickable,
-  onSelect,
+  onOpenYaml,
+  onOpenLogs,
 }: {
   node: ResourceNode
   specs: ColumnSpec[]
   template: string
   prefix: string
-  clickable: boolean
-  onSelect: (node: ResourceNode) => void
+  onOpenYaml: (node: ResourceNode) => void
+  /** Only pods have logs; absent for every other kind. */
+  onOpenLogs?: (node: ResourceNode) => void
 }) {
   const [copied, setCopied] = useState(false)
 
@@ -321,23 +327,19 @@ function ResourceRow({
 
   return (
     <div
-      role={clickable ? 'button' : undefined}
-      tabIndex={clickable ? 0 : undefined}
-      onClick={clickable ? () => onSelect(node) : undefined}
-      onKeyDown={
-        clickable
-          ? (event) => {
-              if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault()
-                onSelect(node)
-              }
-            }
-          : undefined
-      }
-      className={cn(
-        'group grid items-center border-b border-ui-row-rule px-3.5 py-2.5 tabular-nums hover:bg-ui-hover-soft',
-        clickable && 'cursor-pointer',
-      )}
+      role="button"
+      tabIndex={0}
+      onClick={() => onOpenYaml(node)}
+      onKeyDown={(event) => {
+        // Only when the row itself has focus. Enter on a nested button (Logs, copy)
+        // still bubbles its keydown here, which would open the modal on top.
+        if (event.target !== event.currentTarget) return
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          onOpenYaml(node)
+        }
+      }}
+      className="group grid cursor-pointer items-center border-b border-ui-row-rule px-3.5 py-2.5 tabular-nums hover:bg-ui-hover-soft"
       style={{ gridTemplateColumns: template }}
     >
       {specs.map((spec) => {
@@ -359,6 +361,21 @@ function ResourceRow({
                 >
                   {copied ? <Check className="size-3" /> : <Copy className="size-3" />}
                 </button>
+                {onOpenLogs && (
+                  // Always visible, unlike the copy button: the row itself opens YAML,
+                  // so logs need a discoverable affordance of their own.
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      onOpenLogs(node)
+                    }}
+                    className="flex shrink-0 items-center gap-1 rounded border border-ui-btn-border px-1.5 py-px text-[10px] text-ui-t4 hover:bg-ui-hover hover:text-ui-t3"
+                  >
+                    <ScrollText className="size-2.5" />
+                    Logs
+                  </button>
+                )}
               </div>
               {node.images?.length ? (
                 <div

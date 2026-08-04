@@ -3,6 +3,7 @@ import type {
   ApplicationList,
   ClusterList,
   PodManifest,
+  ResourceRef,
   ResourceTree,
   UserInfo,
 } from './types'
@@ -64,24 +65,31 @@ export const api = {
 
   userInfo: (signal?: AbortSignal) => get<UserInfo>('/session/userinfo', signal),
 
-  async getPod(
-    app: string,
-    ref: { namespace?: string; name?: string },
-    signal?: AbortSignal,
-  ): Promise<PodManifest> {
+  /**
+   * Live manifest for one resource. ArgoCD returns it as a JSON string, so the
+   * parse is ours; `group` is empty for core kinds and must still be sent.
+   */
+  async getResource(app: string, ref: ResourceRef, signal?: AbortSignal): Promise<unknown> {
     const q = new URLSearchParams({
       namespace: ref.namespace ?? '',
       resourceName: ref.name ?? '',
-      version: 'v1',
-      kind: 'Pod',
-      group: '',
+      version: ref.version ?? 'v1',
+      kind: ref.kind ?? '',
+      group: ref.group ?? '',
     })
     const { manifest } = await get<{ manifest: string }>(
       `/applications/${encodeURIComponent(app)}/resource?${q}`,
       signal,
     )
-    return JSON.parse(manifest) as PodManifest
+    return JSON.parse(manifest)
   },
+
+  getPod: (app: string, ref: { namespace?: string; name?: string }, signal?: AbortSignal) =>
+    api.getResource(
+      app,
+      { ...ref, kind: 'Pod', version: 'v1', group: '' },
+      signal,
+    ) as Promise<PodManifest>,
 
   /**
    * Pod logs arrive as newline-delimited JSON ({"result":{"content":…}}), not plain text,

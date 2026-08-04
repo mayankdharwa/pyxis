@@ -5,6 +5,7 @@ import { AppHeader } from '@/components/AppHeader'
 import { AttentionBanner } from '@/components/AttentionBanner'
 import { ResourcePanel } from '@/components/ResourcePanel'
 import { LogsSheet } from '@/components/LogsSheet'
+import { ResourceYamlDialog } from '@/components/ResourceYamlDialog'
 import { useApplication, useApplications, useClusters, useResourceTree } from '@/api/queries'
 import { ALL_CLUSTERS, clusterKeyOf, clusterOptions, serverNameMap } from '@/lib/clusters'
 import { useTheme } from '@/lib/theme'
@@ -14,6 +15,7 @@ export default function App() {
   const [cluster, setCluster] = useState(ALL_CLUSTERS)
   const [selected, setSelected] = useState<string>()
   const [logPod, setLogPod] = useState<ResourceNode | null>(null)
+  const [yamlNode, setYamlNode] = useState<ResourceNode | null>(null)
   const [theme, setTheme] = useTheme()
 
   const queryClient = useQueryClient()
@@ -82,12 +84,22 @@ export default function App() {
               stale={stale}
               onRetry={refresh}
               onSelectPod={setLogPod}
+              onOpenYaml={setYamlNode}
             />
           </>
         )}
       </main>
 
-      {selected && <LogsSheet app={selected} pod={logPod} onClose={() => setLogPod(null)} />}
+      {selected && (
+        <>
+          <LogsSheet app={selected} pod={logPod} onClose={() => setLogPod(null)} />
+          <ResourceYamlDialog
+            app={selected}
+            node={yamlNode}
+            onClose={() => setYamlNode(null)}
+          />
+        </>
+      )}
     </div>
   )
 }

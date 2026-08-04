@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from './client'
+import type { ResourceRef } from './types'
 
 /** Live cluster state drifts constantly; refetch often enough to feel current. */
 const LIVE = 10_000
@@ -46,6 +47,16 @@ export function useUserInfo() {
     queryKey: ['userinfo'],
     queryFn: ({ signal }) => api.userInfo(signal),
     staleTime: Infinity,
+    retry: false,
+  })
+}
+
+/** Live manifest for the YAML viewer. Config, not live state — so it is not polled. */
+export function useResourceManifest(app: string | undefined, ref: ResourceRef | null) {
+  return useQuery({
+    queryKey: ['resource', app, ref?.group, ref?.version, ref?.kind, ref?.namespace, ref?.name],
+    queryFn: ({ signal }) => api.getResource(app!, ref!, signal),
+    enabled: Boolean(app && ref?.name),
     retry: false,
   })
 }
