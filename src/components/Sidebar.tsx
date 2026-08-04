@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight, Search } from 'lucide-react'
+import { ChevronDown, ChevronRight, Search, X } from 'lucide-react'
 import {
   Select,
   SelectContent,
@@ -7,7 +7,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { classify, compareAttention, needsAttention, type Tone } from '@/lib/attention'
+import { classify, needsAttention, type Tone } from '@/lib/attention'
 import { groupByPrefix, readCollapsed, writeCollapsed } from '@/lib/groups'
 import { compactAge } from '@/lib/units'
 import { ALL_CLUSTERS } from '@/lib/clusters'
@@ -82,28 +82,27 @@ export function Sidebar({
     )
   }, [apps, query])
 
-  const attention = useMemo(
-    () => searched.filter(needsAttention).sort(compareAttention),
-    [searched],
-  )
-  const healthy = useMemo(() => searched.filter((a) => !needsAttention(a)), [searched])
-  const groups = useMemo(() => groupByPrefix(healthy), [healthy])
+  const attentionCount = useMemo(() => searched.filter(needsAttention).length, [searched])
 
-  const showAttention = filter === 'all' || filter === 'attention'
-  const showHealthy = filter === 'all' || filter === 'healthy'
+  // Apps stay in their group regardless of state; the Attention chip is what
+  // isolates them, so there is no pinned section competing with the grouping.
+  const listed = useMemo(() => {
+    if (filter === 'attention') return searched.filter(needsAttention)
+    if (filter === 'healthy') return searched.filter((a) => !needsAttention(a))
+    return searched
+  }, [searched, filter])
+
+  const groups = useMemo(() => groupByPrefix(listed), [listed])
 
   // Flat order of what is actually on screen, so j/k walks exactly what the eye sees.
   const navigable = useMemo(() => {
     const names: string[] = []
-    if (showAttention) names.push(...attention.map((a) => a.metadata.name))
-    if (showHealthy) {
-      for (const group of groups) {
-        if (collapsed.has(group.key)) continue
-        names.push(...group.apps.map((a) => a.metadata.name))
-      }
+    for (const group of groups) {
+      if (collapsed.has(group.key)) continue
+      names.push(...group.apps.map((a) => a.metadata.name))
     }
     return names
-  }, [attention, groups, collapsed, showAttention, showHealthy])
+  }, [groups, collapsed])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -138,11 +137,10 @@ export function Sidebar({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [navigable, selected, onSelect])
 
-  const attentionCount = attention.length
   const chips: { key: StatusFilter; label: string; count: number }[] = [
     { key: 'all', label: 'All', count: searched.length },
     { key: 'attention', label: 'Attention', count: attentionCount },
-    { key: 'healthy', label: 'Healthy', count: healthy.length },
+    { key: 'healthy', label: 'Healthy', count: searched.length - attentionCount },
   ]
 
   return (
@@ -178,8 +176,21 @@ export function Sidebar({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search applications    /"
-            className="h-8 w-full rounded-md border border-ui-input-border bg-ui-input-bg pr-2 pl-8 text-[12.5px] text-ui-text placeholder:text-ui-t4-dim focus-visible:border-ui-accent"
+            className="h-8 w-full rounded-md border border-ui-input-border bg-ui-input-bg pr-8 pl-8 text-[12.5px] text-ui-text placeholder:text-ui-t4-dim focus-visible:border-ui-accent"
           />
+          {query && (
+            <button
+              type="button"
+              onClick={() => {
+                setQuery('')
+                searchRef.current?.focus()
+              }}
+              aria-label="Clear search"
+              className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-ui-t4 hover:text-ui-t3"
+            >
+              <X className="size-3.5" />
+            </button>
+          )}
         </div>
         <div className="mt-2 flex gap-1.5">
           {chips.map((chip) => (
@@ -209,47 +220,45 @@ export function Sidebar({
           </p>
         ) : loading && apps.length === 0 ? (
           <SidebarSkeleton />
-        ) : searched.length === 0 ? (
+        ) : listed.length === 0 ? (
           <p className="px-3.5 py-6 text-center text-[12px] text-ui-t4">
-            {apps.length === 0 ? 'No applications' : 'No matches'}
+            {apps.length === 0
+              ? 'No applications'
+              : searched.length === 0
+                ? 'No matches'
+                : filter === 'attention'
+                  ? 'Nothing needs attention'
+                  : 'No healthy applications'}
           </p>
         ) : (
-          <>
-            {showAttention && attentionCount > 0 && (
-              <>
-                <GroupHeader label="Needs attention" count={attentionCount} tone="warn" />
-                {attention.map((app) => (
-                  <AttentionRow
-                    key={app.metadata.name}
-                    app={app}
-                    selected={selected === app.metadata.name}
-                    onSelect={onSelect}
-                  />
-                ))}
-              </>
-            )}
-
-            {showHealthy &&
-              groups.map((group) => (
-                <div key={group.key}>
-                  <GroupHeader
-                    label={group.key}
-                    count={group.apps.length}
-                    collapsed={collapsed.has(group.key)}
-                    onToggle={() => toggleGroup(group.key)}
-                  />
-                  {!collapsed.has(group.key) &&
-                    group.apps.map((app) => (
-                      <QuietRow
-                        key={app.metadata.name}
-                        app={app}
-                        selected={selected === app.metadata.name}
-                        onSelect={onSelect}
-                      />
-                    ))}
-                </div>
-              ))}
-          </>
+          groups.map((group) => (
+            <div key={group.key}>
+              <GroupHeader
+                label={group.key}
+                count={group.apps.length}
+                collapsed={collapsed.has(group.key)}
+                onToggle={() => toggleGroup(group.key)}
+              />
+              {!collapsed.has(group.key) &&
+                group.apps.map((app) =>
+                  needsAttention(app) ? (
+                    <AttentionRow
+                      key={app.metadata.name}
+                      app={app}
+                      selected={selected === app.metadata.name}
+                      onSelect={onSelect}
+                    />
+                  ) : (
+                    <QuietRow
+                      key={app.metadata.name}
+                      app={app}
+                      selected={selected === app.metadata.name}
+                      onSelect={onSelect}
+                    />
+                  ),
+                )}
+            </div>
+          ))
         )}
       </div>
     </aside>
@@ -259,47 +268,26 @@ export function Sidebar({
 function GroupHeader({
   label,
   count,
-  tone,
   collapsed,
   onToggle,
 }: {
   label: string
   count: number
-  tone?: 'warn'
-  collapsed?: boolean
-  onToggle?: () => void
+  collapsed: boolean
+  onToggle: () => void
 }) {
   const content = (
     <>
-      {onToggle &&
-        (collapsed ? (
-          <ChevronRight className="size-3 text-ui-t4-dim" />
-        ) : (
-          <ChevronDown className="size-3 text-ui-t4-dim" />
-        ))}
-      <span
-        className={cn(
-          'text-[10px] tracking-[0.1em] uppercase',
-          tone === 'warn' ? 'text-ui-warn-text' : 'text-ui-t4',
-        )}
-      >
-        {label}
-      </span>
-      <span
-        className={cn(
-          'h-px flex-1',
-          tone === 'warn'
-            ? 'bg-[linear-gradient(to_right,var(--ui-warn-rule),transparent)]'
-            : 'bg-[linear-gradient(to_right,var(--ui-hairline),transparent)]',
-        )}
-      />
+      {collapsed ? (
+        <ChevronRight className="size-3 text-ui-t4-dim" />
+      ) : (
+        <ChevronDown className="size-3 text-ui-t4-dim" />
+      )}
+      <span className="text-[10px] tracking-[0.1em] text-ui-t4 uppercase">{label}</span>
+      <span className="h-px flex-1 bg-[linear-gradient(to_right,var(--ui-hairline),transparent)]" />
       <span className="text-[10px] text-ui-t4">{count}</span>
     </>
   )
-
-  if (!onToggle) {
-    return <div className="flex items-center gap-2 px-3.5 pt-2.5 pb-1.5">{content}</div>
-  }
 
   return (
     <button

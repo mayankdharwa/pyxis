@@ -17,13 +17,6 @@ export interface Attention {
   since?: string
 }
 
-const RANK: Record<Severity, number> = {
-  failed: 0,
-  degraded: 1,
-  outOfSync: 2,
-  syncing: 3,
-}
-
 const TONE: Record<Severity, Tone> = {
   failed: 'bad',
   degraded: 'warn',
@@ -106,20 +99,6 @@ export function classify(app: Application): Attention | null {
 
 export function needsAttention(app: Application): boolean {
   return classify(app) !== null
-}
-
-/** Severity, then most recent first. Spec §3.1.1. */
-export function compareAttention(a: Application, b: Application): number {
-  const ca = classify(a)
-  const cb = classify(b)
-  if (!ca || !cb) return 0
-
-  const bySeverity = RANK[ca.severity] - RANK[cb.severity]
-  if (bySeverity !== 0) return bySeverity
-
-  const ta = ca.since ? new Date(ca.since).getTime() : 0
-  const tb = cb.since ? new Date(cb.since).getTime() : 0
-  return tb - ta
 }
 
 /** Trims a multi-sentence ArgoCD message down to something that fits one line. */
