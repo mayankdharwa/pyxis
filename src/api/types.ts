@@ -71,6 +71,19 @@ export interface Application {
     syncPolicy?: { automated?: { prune?: boolean; selfHeal?: boolean } }
   }
   status?: {
+    /**
+     * Per-resource sync/health rollup, included in the list response — which is
+     * what lets the sidebar summarise pod trouble without a request per app.
+     */
+    resources?: {
+      group?: string
+      version?: string
+      kind?: string
+      namespace?: string
+      name?: string
+      status?: SyncStatus
+      health?: HealthState
+    }[]
     /** Revision ArgoCD last compared against — i.e. latest known for targetRevision. */
     sync?: { status?: SyncStatus; revision?: string; revisions?: string[] }
     health?: HealthState
@@ -113,13 +126,6 @@ export interface ResourceNode extends ResourceRef {
 export interface ResourceTree {
   nodes?: ResourceNode[]
   orphanedNodes?: ResourceNode[]
-}
-
-export interface RevisionMetadata {
-  author?: string
-  date?: string
-  message?: string
-  tags?: string[]
 }
 
 export interface Cluster {

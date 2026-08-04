@@ -54,6 +54,40 @@ export function commitUrl(repoURL?: string, revision?: string): string | undefin
   return `${base}/commit/${revision}`
 }
 
+/**
+ * Commit history for one path on a branch.
+ *
+ * Preferred over `compareUrl` for a shared chart repo: a repo-wide compare lists
+ * every app's commits, while this is scoped to the directory that actually renders
+ * this application.
+ */
+export function pathHistoryUrl(
+  repoURL?: string,
+  branch?: string,
+  path?: string,
+): string | undefined {
+  if (!repoURL || !branch || !path || path === '.') return undefined
+  const base = repoURL.replace(/^git@([^:]+):/, 'https://$1/').replace(/\.git$/, '')
+  if (!base.startsWith('http') || !base.includes('github')) return undefined
+  return `${base}/commits/${branch}/${path.replace(/^\/+/, '')}`
+}
+
+/**
+ * Compare view between two revisions. ArgoCD has no diff URL of its own, so this
+ * points at the git host; only GitHub's `compare` path is assumed, and callers
+ * fall back to the plain commit link when this returns undefined.
+ */
+export function compareUrl(
+  repoURL?: string,
+  from?: string,
+  to?: string,
+): string | undefined {
+  if (!repoURL || !from || !to || from === to) return undefined
+  const base = repoURL.replace(/^git@([^:]+):/, 'https://$1/').replace(/\.git$/, '')
+  if (!base.startsWith('http') || !base.includes('github')) return undefined
+  return `${base}/compare/${from}...${to}`
+}
+
 /** Strips a registry/path prefix so image tags stay readable in tables. */
 export function shortImage(image: string): string {
   const [path, tag] = image.split(':')

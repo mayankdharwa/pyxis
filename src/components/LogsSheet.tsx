@@ -47,10 +47,16 @@ export function LogsSheet({
 
   return (
     <Sheet open={pod !== null} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent side="right" className="flex w-full flex-col gap-3 sm:max-w-3xl">
+      {/* The width classes need the data-[side=right] prefix to override the base
+          sheet's own w-3/4 / sm:max-w-sm — tailwind-merge treats a different
+          modifier chain as a separate utility and keeps both. */}
+      <SheetContent
+        side="right"
+        className="flex flex-col gap-3 border-l-ui-hairline bg-ui-panel data-[side=right]:w-[min(1100px,95vw)] data-[side=right]:sm:max-w-none"
+      >
         <SheetHeader className="gap-1">
-          <SheetTitle className="font-mono text-sm">{pod?.name}</SheetTitle>
-          <SheetDescription>
+          <SheetTitle className="font-mono text-[13px] text-ui-name">{pod?.name}</SheetTitle>
+          <SheetDescription className="text-[11.5px] text-ui-t4">
             {pod?.namespace}
             {isFetching && ' · refreshing'}
           </SheetDescription>
@@ -73,9 +79,9 @@ export function LogsSheet({
           </div>
         )}
 
-        <ScrollArea className="mx-4 mb-4 min-h-0 flex-1 rounded-md border bg-muted/30">
+        <ScrollArea className="scroll-themed mx-4 mb-4 min-h-0 flex-1 rounded-md border border-ui-hairline bg-ui-bg">
           {error ? (
-            <p className="flex items-start gap-2 p-4 text-sm text-red-600 dark:text-red-400">
+            <p className="flex items-start gap-2 p-4 text-[12.5px] text-ui-warn-text">
               <AlertCircle className="mt-0.5 size-4 shrink-0" />
               {error.message}
             </p>
@@ -86,9 +92,11 @@ export function LogsSheet({
               ))}
             </div>
           ) : lines.length === 0 ? (
-            <p className="p-4 text-sm text-muted-foreground">No log output.</p>
+            <p className="p-4 text-[12.5px] text-ui-t4">No log output.</p>
           ) : (
-            <pre className="p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap">
+            // overflow-wrap:anywhere so long unbroken JSON payloads wrap instead of
+            // overflowing horizontally; whitespace-pre-wrap alone only breaks on spaces.
+            <pre className="p-4 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap text-ui-t3 [overflow-wrap:anywhere]">
               {lines.join('\n')}
             </pre>
           )}

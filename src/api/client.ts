@@ -4,7 +4,6 @@ import type {
   ClusterList,
   PodManifest,
   ResourceTree,
-  RevisionMetadata,
   UserInfo,
 } from './types'
 
@@ -59,12 +58,6 @@ export const api = {
 
   getResourceTree: (name: string, signal?: AbortSignal) =>
     get<ResourceTree>(`/applications/${encodeURIComponent(name)}/resource-tree`, signal),
-
-  getRevisionMetadata: (name: string, revision: string, signal?: AbortSignal) =>
-    get<RevisionMetadata>(
-      `/applications/${encodeURIComponent(name)}/revisions/${encodeURIComponent(revision)}/metadata`,
-      signal,
-    ),
 
   listClusters: (signal?: AbortSignal) =>
     get<ClusterList>('/clusters', signal).then((r) => r.items ?? []),

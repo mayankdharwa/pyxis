@@ -30,17 +30,6 @@ export function useResourceTree(name: string | undefined) {
   })
 }
 
-/** Commit author/message for a revision. Immutable once written, so never refetched. */
-export function useRevisionMetadata(name: string | undefined, revision: string | undefined) {
-  return useQuery({
-    queryKey: ['revision', name, revision],
-    queryFn: ({ signal }) => api.getRevisionMetadata(name!, revision!, signal),
-    enabled: Boolean(name && revision),
-    staleTime: Infinity,
-    retry: false,
-  })
-}
-
 export function useClusters() {
   return useQuery({
     queryKey: ['clusters'],

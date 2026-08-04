@@ -1,35 +1,27 @@
 import { useMemo, useState } from 'react'
-import { AlertCircle } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { TopBar } from '@/components/TopBar'
-import { AppList } from '@/components/AppList'
-import { AppSummary, AppSummarySkeleton } from '@/components/AppSummary'
+import { Sidebar } from '@/components/Sidebar'
+import { AppHeader } from '@/components/AppHeader'
+import { AttentionBanner } from '@/components/AttentionBanner'
 import { ResourcePanel } from '@/components/ResourcePanel'
 import { LogsSheet } from '@/components/LogsSheet'
-import {
-  useApplication,
-  useApplications,
-  useClusters,
-  useResourceTree,
-  useUserInfo,
-} from '@/api/queries'
+import { useApplication, useApplications, useClusters, useResourceTree } from '@/api/queries'
 import { ALL_CLUSTERS, clusterKeyOf, clusterOptions, serverNameMap } from '@/lib/clusters'
+import { useTheme } from '@/lib/theme'
 import type { ResourceNode } from '@/api/types'
 
 export default function App() {
   const [cluster, setCluster] = useState(ALL_CLUSTERS)
   const [selected, setSelected] = useState<string>()
   const [logPod, setLogPod] = useState<ResourceNode | null>(null)
+  const [theme, setTheme] = useTheme()
 
   const queryClient = useQueryClient()
   const apps = useApplications()
   const clusters = useClusters()
-  const user = useUserInfo()
 
   const serverToName = useMemo(() => serverNameMap(clusters.data), [clusters.data])
-  // Stable identity while loading, so the memos below actually memoize.
   const allApps = useMemo(() => apps.data ?? [], [apps.data])
-
   const options = useMemo(() => clusterOptions(allApps, serverToName), [allApps, serverToName])
 
   const visible = useMemo(
@@ -40,8 +32,6 @@ export default function App() {
     [allApps, cluster, serverToName],
   )
 
-  // The list endpoint already returns full Application objects, so the summary can
-  // render from it immediately while the detail query refreshes on its own cadence.
   const detail = useApplication(selected)
   const tree = useResourceTree(selected)
   const app = detail.data ?? visible.find((a) => a.metadata.name === selected)
@@ -51,65 +41,77 @@ export default function App() {
     void queryClient.invalidateQueries({ queryKey: ['resource-tree', selected] })
   }
 
+  // Polling failed but we still hold the previous response — the table says so
+  // rather than silently showing values that may have moved on.
+  const stale = Boolean(tree.error && tree.data)
+
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-background">
-      <TopBar
+    <div className="flex h-screen overflow-hidden bg-ui-bg text-ui-text">
+      <Sidebar
+        apps={visible}
+        selected={selected}
+        onSelect={setSelected}
         clusters={options}
         cluster={cluster}
         onClusterChange={setCluster}
         totalApps={allApps.length}
-        username={user.data?.username}
+        loading={apps.isLoading}
+        error={apps.error ?? undefined}
       />
 
-      <div className="flex min-h-0 flex-1">
-        <AppList
-          apps={visible}
-          selected={selected}
-          onSelect={setSelected}
-          loading={apps.isLoading}
-        />
-
-        <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-3">
-          {apps.error ? (
-            <ErrorState message={apps.error.message} />
-          ) : !selected ? (
-            <EmptyState />
-          ) : !app ? (
-            <AppSummarySkeleton />
-          ) : (
-            <>
-              <AppSummary app={app} onRefresh={refresh} refreshing={tree.isFetching} />
-              <ResourcePanel tree={tree.data} loading={tree.isLoading} onSelectPod={setLogPod} />
-            </>
-          )}
-        </main>
-      </div>
+      <main className="scroll-themed min-h-0 flex-1 overflow-y-auto px-6.5 pb-10">
+        {apps.error && allApps.length === 0 ? (
+          <ApiErrorState message={apps.error.message} />
+        ) : !selected || !app ? (
+          <EmptyState hasApps={allApps.length > 0} />
+        ) : (
+          <>
+            <AppHeader
+              app={app}
+              updatedAt={detail.dataUpdatedAt || apps.dataUpdatedAt}
+              onRefresh={refresh}
+              refreshing={tree.isFetching || detail.isFetching}
+              theme={theme}
+              onThemeChange={setTheme}
+            />
+            <AttentionBanner app={app} />
+            <ResourcePanel
+              tree={tree.data}
+              loading={tree.isLoading}
+              error={tree.data ? undefined : (tree.error ?? undefined)}
+              stale={stale}
+              onRetry={refresh}
+              onSelectPod={setLogPod}
+            />
+          </>
+        )}
+      </main>
 
       {selected && <LogsSheet app={selected} pod={logPod} onClose={() => setLogPod(null)} />}
     </div>
   )
 }
 
-function EmptyState() {
+function EmptyState({ hasApps }: { hasApps: boolean }) {
   return (
-    <div className="grid flex-1 place-items-center text-sm text-muted-foreground">
-      Select an application to see its details.
+    <div className="grid h-full place-items-center text-[12.5px] text-ui-t4">
+      {hasApps ? 'Select an application — press / to search, j/k to move.' : 'Loading applications…'}
     </div>
   )
 }
 
-function ErrorState({ message }: { message: string }) {
+function ApiErrorState({ message }: { message: string }) {
   return (
-    <div className="flex flex-1 items-start justify-center pt-16">
-      <div className="flex max-w-lg items-start gap-2 rounded-md border border-red-500/25 bg-red-500/10 p-4 text-sm text-red-700 dark:text-red-400">
-        <AlertCircle className="mt-0.5 size-4 shrink-0" />
-        <div className="flex flex-col gap-1">
-          <span className="font-medium">Could not reach the ArgoCD API</span>
-          <span className="break-words opacity-90">{message}</span>
-          <span className="opacity-75">
-            Check ARGOCD_SERVER and ARGOCD_TOKEN in .env.local, then restart the dev server.
-          </span>
+    <div className="flex justify-center pt-20">
+      <div className="max-w-lg rounded-md border border-ui-warn-border bg-[linear-gradient(to_right,var(--ui-warn-wash),var(--ui-warn-wash-2))] px-4 py-3.5">
+        <div className="text-[14.5px] font-medium text-ui-warn-title">
+          Could not reach the ArgoCD API
         </div>
+        <p className="mt-1.5 text-[12px] break-words text-ui-warn-body">{message}</p>
+        <p className="mt-1.5 text-[11.5px] text-ui-warn-faint">
+          Check ARGOCD_SERVER and ARGOCD_TOKEN in .env.local. An expired session token
+          returns 401.
+        </p>
       </div>
     </div>
   )

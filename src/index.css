@@ -1,13 +1,13 @@
 @import 'tailwindcss';
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@import "@fontsource-variable/geist";
+@import "@fontsource-variable/inter";
 
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
     --font-heading: var(--font-sans);
-    --font-sans: 'Geist Variable', sans-serif;
+    --font-sans: 'Inter Variable', system-ui, sans-serif;
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -127,4 +127,162 @@
   html {
     @apply font-sans;
     }
+}
+
+/* ════════════════════════════════════════════════════════════════════════
+   Nocturne interface layer.
+
+   One semantic set, re-pointed per mode. Dark is the default; the
+   [data-theme="light"] block only re-points the same names, so no component
+   branches on mode or reads a raw hex. Values come from the redesign spec
+   (§4) and the Nocturne token file.
+   ════════════════════════════════════════════════════════════════════════ */
+:root {
+  --ui-bg: #161826; --ui-sidebar: #13151f; --ui-panel: #1a1c29; --ui-panel-head: #171927;
+  --ui-hairline: #262936; --ui-row-rule: #212433;
+  --ui-text: #e9e9ed; --ui-name: #f0f1f6; --ui-t3: #cdd2dd; --ui-t3-dim: #9aa0b1;
+  --ui-t4: #6f7386; --ui-t4-dim: #5f6377; --ui-sep: #41455a;
+  --ui-hover: rgba(233, 233, 237, 0.05); --ui-hover-soft: rgba(233, 233, 237, 0.035);
+  --ui-accent: #9184d9; --ui-accent-text: #d2cefd; --ui-accent-edge: #796cbf;
+  --ui-accent-wash: rgba(145, 132, 217, 0.14); --ui-accent-wash-soft: rgba(145, 132, 217, 0.10);
+  --ui-accent-chip: rgba(145, 132, 217, 0.12);
+  --ui-ok: #5b8f6d; --ui-ok-dim: #3f5c4b;
+  --ui-warn: #d1913f; --ui-warn-edge: #c9803f; --ui-warn-border: #4a3a26; --ui-warn-rule: #3a2f22;
+  --ui-warn-wash: rgba(201, 128, 63, 0.14); --ui-warn-wash-2: rgba(201, 128, 63, 0.03);
+  --ui-warn-wash-row: rgba(201, 128, 63, 0.10);
+  --ui-warn-title: #f0d9bf; --ui-warn-text: #e0b489; --ui-warn-body: #b9a084;
+  --ui-warn-mono: #e8c69f; --ui-warn-faint: #7a6a58;
+  --ui-input-bg: #1b1e2b; --ui-input-border: #2c2f40; --ui-btn-border: #2c2f40;
+  --ui-scroll: #3f424d; --ui-mono-prefix: #6f7386;
+  /* Failure reuses the warn geometry at a red hue — the spec names red for
+     "failed" but ships no ramp for it. */
+  --ui-bad: #cf6b5c; --ui-bad-edge: #b85a4c; --ui-bad-border: #4d2b26;
+  --ui-bad-wash: rgba(207, 107, 92, 0.14); --ui-bad-wash-row: rgba(207, 107, 92, 0.10);
+  --ui-bad-title: #f2d3cd; --ui-bad-text: #e2ab9f;
+}
+
+:root[data-theme='light'] {
+  --ui-bg: #f1f3fb; --ui-sidebar: #e8ebf6; --ui-panel: #fafbff; --ui-panel-head: #f1f3fb;
+  --ui-hairline: #d7dbea; --ui-row-rule: #e5e8f3;
+  --ui-text: #22242f; --ui-name: #14161f; --ui-t3: #3f424d; --ui-t3-dim: #595d6c;
+  --ui-t4: #75798c; --ui-t4-dim: #8b8fa3; --ui-sep: #c3c7d8;
+  --ui-hover: rgba(41, 43, 49, 0.05); --ui-hover-soft: rgba(41, 43, 49, 0.04);
+  --ui-accent: #6a5cb5; --ui-accent-text: #5d5294; --ui-accent-edge: #6a5cb5;
+  --ui-accent-wash: rgba(106, 92, 181, 0.11); --ui-accent-wash-soft: rgba(106, 92, 181, 0.08);
+  --ui-accent-chip: rgba(106, 92, 181, 0.10);
+  --ui-ok: #3f7a55; --ui-ok-dim: #9dbfa9;
+  --ui-warn: #b4700f; --ui-warn-edge: #c98a2e; --ui-warn-border: #e3c896; --ui-warn-rule: #e8d3b0;
+  --ui-warn-wash: rgba(201, 128, 63, 0.16); --ui-warn-wash-2: rgba(201, 128, 63, 0.04);
+  --ui-warn-wash-row: rgba(201, 128, 63, 0.13);
+  --ui-warn-title: #6b3d08; --ui-warn-text: #8a5a1c; --ui-warn-body: #7a5a34;
+  --ui-warn-mono: #6b3d08; --ui-warn-faint: #b08c5a;
+  --ui-input-bg: #fdfdff; --ui-input-border: #d2d6e6; --ui-btn-border: #cfd3e5;
+  --ui-scroll: #c3c7d8; --ui-mono-prefix: #8b8fa3;
+  --ui-bad: #b03e2e; --ui-bad-edge: #a83a2b; --ui-bad-border: #e8b8ae;
+  --ui-bad-wash: rgba(176, 62, 46, 0.13); --ui-bad-wash-row: rgba(176, 62, 46, 0.10);
+  --ui-bad-title: #6d2016; --ui-bad-text: #8c3626;
+}
+
+/* Exposed as Tailwind utilities (bg-ui-panel, text-ui-t3, border-ui-hairline…)
+   so components name a semantic role instead of a colour. `inline` keeps the
+   var reference intact, which is what lets the mode swap work at runtime. */
+@theme inline {
+  --color-ui-bg: var(--ui-bg);
+  --color-ui-sidebar: var(--ui-sidebar);
+  --color-ui-panel: var(--ui-panel);
+  --color-ui-panel-head: var(--ui-panel-head);
+  --color-ui-hairline: var(--ui-hairline);
+  --color-ui-row-rule: var(--ui-row-rule);
+  --color-ui-text: var(--ui-text);
+  --color-ui-name: var(--ui-name);
+  --color-ui-t3: var(--ui-t3);
+  --color-ui-t3-dim: var(--ui-t3-dim);
+  --color-ui-t4: var(--ui-t4);
+  --color-ui-t4-dim: var(--ui-t4-dim);
+  --color-ui-sep: var(--ui-sep);
+  --color-ui-hover: var(--ui-hover);
+  --color-ui-hover-soft: var(--ui-hover-soft);
+  --color-ui-accent: var(--ui-accent);
+  --color-ui-accent-text: var(--ui-accent-text);
+  --color-ui-accent-edge: var(--ui-accent-edge);
+  --color-ui-accent-chip: var(--ui-accent-chip);
+  --color-ui-ok: var(--ui-ok);
+  --color-ui-ok-dim: var(--ui-ok-dim);
+  --color-ui-warn: var(--ui-warn);
+  --color-ui-warn-edge: var(--ui-warn-edge);
+  --color-ui-warn-border: var(--ui-warn-border);
+  --color-ui-warn-rule: var(--ui-warn-rule);
+  --color-ui-warn-title: var(--ui-warn-title);
+  --color-ui-warn-text: var(--ui-warn-text);
+  --color-ui-warn-body: var(--ui-warn-body);
+  --color-ui-warn-mono: var(--ui-warn-mono);
+  --color-ui-warn-faint: var(--ui-warn-faint);
+  --color-ui-input-bg: var(--ui-input-bg);
+  --color-ui-input-border: var(--ui-input-border);
+  --color-ui-btn-border: var(--ui-btn-border);
+  --color-ui-mono-prefix: var(--ui-mono-prefix);
+  --color-ui-bad: var(--ui-bad);
+  --color-ui-bad-edge: var(--ui-bad-edge);
+  --color-ui-bad-border: var(--ui-bad-border);
+  --color-ui-bad-title: var(--ui-bad-title);
+  --color-ui-bad-text: var(--ui-bad-text);
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    background: var(--ui-bg);
+  }
+  html[data-theme='light'] {
+    color-scheme: light;
+  }
+  body {
+    background: var(--ui-bg);
+    color: var(--ui-text);
+    font-size: 13px;
+  }
+  /* Never the browser default — spec §3.6. */
+  :focus {
+    outline: none;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ui-accent);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--ui-accent) 30%, transparent);
+  }
+}
+
+/* Themed scrollbars (spec §3.6). Firefox gets the standard property; the
+   webkit block is what actually applies in Chrome/Safari. */
+@utility scroll-themed {
+  scrollbar-width: thin;
+  scrollbar-color: var(--ui-scroll) transparent;
+  &::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  &::-webkit-scrollbar-thumb {
+    background: var(--ui-scroll);
+    border-radius: 8px;
+    background-clip: content-box;
+    border: 3px solid transparent;
+  }
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+/* Freestanding rules fade at both ends — the Nocturne signature (§3.6).
+   Box outlines stay solid, so this is opt-in per element. */
+@utility rule-fade {
+  height: 1px;
+  background: linear-gradient(
+    to right,
+    transparent,
+    var(--ui-hairline) 48px,
+    var(--ui-hairline) calc(100% - 48px),
+    transparent
+  );
 }
