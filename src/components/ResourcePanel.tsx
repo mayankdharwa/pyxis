@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowDown, ArrowUp, Check, ChevronsUpDown, Copy, RotateCw, ScrollText } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, ChevronsUpDown, Copy, RotateCw } from 'lucide-react'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -40,16 +40,14 @@ export function ResourcePanel({
   error,
   stale,
   onRetry,
-  onSelectPod,
-  onOpenYaml,
+  onInspect,
 }: {
   tree: ResourceTree | undefined
   loading: boolean
   error?: Error
   stale: boolean
   onRetry: () => void
-  onSelectPod: (node: ResourceNode) => void
-  onOpenYaml: (node: ResourceNode) => void
+  onInspect: (node: ResourceNode) => void
 }) {
   const groups = useMemo(() => groupByKind(tree?.nodes ?? []), [tree])
   const [activeKind, setActiveKind] = useState<string>()
@@ -78,8 +76,7 @@ export function ResourcePanel({
               key={active.kind}
               group={active}
               stale={stale}
-              onSelectPod={onSelectPod}
-              onOpenYaml={onOpenYaml}
+              onInspect={onInspect}
             />
           )}
         </div>
@@ -149,13 +146,11 @@ interface Sort {
 function KindTable({
   group,
   stale,
-  onSelectPod,
-  onOpenYaml,
+  onInspect,
 }: {
   group: KindGroup
   stale: boolean
-  onSelectPod: (node: ResourceNode) => void
-  onOpenYaml: (node: ResourceNode) => void
+  onInspect: (node: ResourceNode) => void
 }) {
   const specs = useMemo(() => columnsFor(group.kind, group.nodes), [group.kind, group.nodes])
   const [filter, setFilter] = useState('')
@@ -280,8 +275,7 @@ function KindTable({
             specs={visibleSpecs}
             template={template}
             prefix={prefix}
-            onOpenYaml={onOpenYaml}
-            onOpenLogs={group.kind === 'Pod' ? onSelectPod : undefined}
+            onInspect={onInspect}
           />
         ))
       )}
@@ -304,16 +298,13 @@ function ResourceRow({
   specs,
   template,
   prefix,
-  onOpenYaml,
-  onOpenLogs,
+  onInspect,
 }: {
   node: ResourceNode
   specs: ColumnSpec[]
   template: string
   prefix: string
-  onOpenYaml: (node: ResourceNode) => void
-  /** Only pods have logs; absent for every other kind. */
-  onOpenLogs?: (node: ResourceNode) => void
+  onInspect: (node: ResourceNode) => void
 }) {
   const [copied, setCopied] = useState(false)
 
@@ -329,14 +320,14 @@ function ResourceRow({
     <div
       role="button"
       tabIndex={0}
-      onClick={() => onOpenYaml(node)}
+      onClick={() => onInspect(node)}
       onKeyDown={(event) => {
         // Only when the row itself has focus. Enter on a nested button (Logs, copy)
         // still bubbles its keydown here, which would open the modal on top.
         if (event.target !== event.currentTarget) return
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault()
-          onOpenYaml(node)
+          onInspect(node)
         }
       }}
       className="group grid cursor-pointer items-center border-b border-ui-row-rule px-3.5 py-2.5 tabular-nums hover:bg-ui-hover-soft"
@@ -361,21 +352,6 @@ function ResourceRow({
                 >
                   {copied ? <Check className="size-3" /> : <Copy className="size-3" />}
                 </button>
-                {onOpenLogs && (
-                  // Always visible, unlike the copy button: the row itself opens YAML,
-                  // so logs need a discoverable affordance of their own.
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      onOpenLogs(node)
-                    }}
-                    className="flex shrink-0 items-center gap-1 rounded border border-ui-btn-border px-1.5 py-px text-[10px] text-ui-t4 hover:bg-ui-hover hover:text-ui-t3"
-                  >
-                    <ScrollText className="size-2.5" />
-                    Logs
-                  </button>
-                )}
               </div>
               {node.images?.length ? (
                 <div

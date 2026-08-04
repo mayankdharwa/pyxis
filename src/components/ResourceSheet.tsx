@@ -1,0 +1,275 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { stringify } from 'yaml'
+import { AlertCircle, Check, Copy } from 'lucide-react'
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { usePod, usePodLogs, useResourceManifest } from '@/api/queries'
+import { cn } from '@/lib/utils'
+import type { ResourceNode } from '@/api/types'
+
+type Tab = 'logs' | 'config'
+
+/**
+ * Drops `metadata.managedFields` — server-side-apply bookkeeping that is routinely
+ * longer than the spec it describes and tells a developer nothing. Shallow copies
+ * only, so the cached query data is left untouched.
+ */
+function withoutManagedFields(manifest: unknown): unknown {
+  if (!manifest || typeof manifest !== 'object') return manifest
+  const doc = manifest as Record<string, unknown>
+  const metadata = doc.metadata
+  if (!metadata || typeof metadata !== 'object' || !('managedFields' in metadata)) {
+    return manifest
+  }
+  const trimmed = { ...(metadata as Record<string, unknown>) }
+  delete trimmed.managedFields
+  return { ...doc, metadata: trimmed }
+}
+
+/**
+ * One inspector for every kind, so a row click always means the same thing. Logs exist
+ * only for pods, so the tab set is per-kind and the first available tab is the default —
+ * which keeps logs one click away, where they were when the row opened them directly.
+ */
+export function ResourceSheet({
+  app,
+  node,
+  onClose,
+}: {
+  app: string
+  node: ResourceNode | null
+  onClose: () => void
+}) {
+  const isPod = node?.kind === 'Pod'
+  const tabs: Tab[] = isPod ? ['logs', 'config'] : ['config']
+  const [tab, setTab] = useState<Tab>('logs')
+
+  // Selecting a non-pod while the sheet is open removes the Logs tab; fall back rather
+  // than render an empty body.
+  const active: Tab = tabs.includes(tab) ? tab : tabs[0]
+
+  return (
+    <Sheet open={node !== null} onOpenChange={(open) => !open && onClose()}>
+      {/* The width classes need the data-[side=right] prefix to override the base
+          sheet's own w-3/4 / sm:max-w-sm — tailwind-merge treats a different
+          modifier chain as a separate utility and keeps both. */}
+      <SheetContent
+        side="right"
+        // Radix would focus the content wrapper, which is not scrollable — so Cmd+Down,
+        // PageDown and End had nothing to act on. Suppressing it leaves focus on the
+        // scroll pane, which each tab focuses as it mounts.
+        onOpenAutoFocus={(event) => event.preventDefault()}
+        className="flex flex-col gap-0 border-l-ui-hairline bg-ui-panel data-[side=right]:w-[min(1100px,95vw)] data-[side=right]:sm:max-w-none"
+      >
+        <SheetHeader className="gap-1 pb-2">
+          <SheetTitle className="pr-8 font-mono text-[13px] break-all text-ui-name">
+            {node?.name}
+          </SheetTitle>
+          <SheetDescription className="text-[11.5px] text-ui-t4">
+            {[node?.kind, [node?.group, node?.version].filter(Boolean).join('/'), node?.namespace]
+              .filter(Boolean)
+              .join(' · ')}
+          </SheetDescription>
+        </SheetHeader>
+
+        {tabs.length > 1 && (
+          <div className="flex items-center gap-0.5 border-b border-ui-hairline px-4">
+            {tabs.map((name) => (
+              <button
+                key={name}
+                type="button"
+                onClick={() => setTab(name)}
+                aria-current={active === name}
+                className={cn(
+                  'border-b-2 px-3 py-2 text-[13px] capitalize transition-colors',
+                  active === name
+                    ? 'border-b-ui-accent font-medium text-ui-text'
+                    : 'border-b-transparent text-ui-t3-dim hover:text-ui-text',
+                )}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {active === 'logs' && node ? (
+          <LogsTab app={app} pod={node} />
+        ) : (
+          <ConfigTab app={app} node={node} />
+        )}
+      </SheetContent>
+    </Sheet>
+  )
+}
+
+/**
+ * A scroll region only responds to Cmd+Down / PageDown / End when it holds focus, and a
+ * bare div cannot. tabIndex makes it focusable and the effect hands it focus on mount, so
+ * the keys work on open and after a tab switch without clicking first.
+ */
+function useFocusedPane() {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    ref.current?.focus({ preventScroll: true })
+  }, [])
+  return ref
+}
+
+function LogsTab({ app, pod }: { app: string; pod: ResourceNode }) {
+  const paneRef = useFocusedPane()
+  const [container, setContainer] = useState<string>()
+
+  // A multi-container pod needs an explicit container name, and the resource tree
+  // does not carry them — the pod manifest does.
+  const { data: manifest } = usePod(app, pod)
+  const containers = [
+    ...(manifest?.spec?.initContainers ?? []),
+    ...(manifest?.spec?.containers ?? []),
+  ].map((c) => c.name)
+
+  useEffect(() => {
+    setContainer(undefined)
+  }, [pod.name])
+
+  const selected = container ?? containers[0]
+  const { data: lines, error, isFetching } = usePodLogs(app, pod, selected)
+
+  return (
+    <>
+      <div className="flex items-center gap-2 px-4 pt-3">
+        {containers.length > 1 && (
+          <Select value={selected} onValueChange={setContainer}>
+            <SelectTrigger className="w-[220px] text-[12px]">
+              <SelectValue placeholder="Container" />
+            </SelectTrigger>
+            <SelectContent>
+              {containers.map((name) => (
+                <SelectItem key={name} value={name}>
+                  {name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+        <span className="ml-auto text-[11px] text-ui-t4-dim">
+          last 500 lines{isFetching ? ' · refreshing' : ''}
+        </span>
+      </div>
+
+      <div
+        ref={paneRef}
+        tabIndex={0}
+        role="region"
+        aria-label={`Logs for ${pod.name}`}
+        className="scroll-themed mx-4 mt-3 mb-4 min-h-0 flex-1 overflow-auto rounded-md border border-ui-hairline bg-ui-bg"
+      >
+        {error ? (
+          <p className="flex items-start gap-2 p-4 text-[12.5px] text-ui-warn-text">
+            <AlertCircle className="mt-0.5 size-4 shrink-0" />
+            {error.message}
+          </p>
+        ) : lines === undefined ? (
+          <SkeletonLines />
+        ) : lines.length === 0 ? (
+          <p className="p-4 text-[12.5px] text-ui-t4">No log output.</p>
+        ) : (
+          // overflow-wrap:anywhere so long unbroken JSON payloads wrap instead of
+          // overflowing horizontally; whitespace-pre-wrap alone only breaks on spaces.
+          <pre className="p-4 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap text-ui-t3 [overflow-wrap:anywhere]">
+            {lines.join('\n')}
+          </pre>
+        )}
+      </div>
+    </>
+  )
+}
+
+function ConfigTab({ app, node }: { app: string; node: ResourceNode | null }) {
+  const paneRef = useFocusedPane()
+  const { data, error, isLoading } = useResourceManifest(app, node)
+  const [copied, setCopied] = useState(false)
+
+  const yaml = useMemo(() => {
+    if (!data) return ''
+    // lineWidth 0 disables folding — wrapped values would be unreadable and are
+    // not what you would paste back into a manifest.
+    return stringify(withoutManagedFields(data), { lineWidth: 0 })
+  }, [data])
+
+  const copy = () => {
+    void navigator.clipboard.writeText(yaml).then(() => {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1200)
+    })
+  }
+
+  return (
+    <>
+      <div className="flex items-center gap-2 px-4 pt-3">
+        <span className="text-[11px] text-ui-t4-dim">managedFields hidden</span>
+        {yaml && (
+          <button
+            type="button"
+            onClick={copy}
+            aria-label="Copy YAML"
+            className="ml-auto flex items-center gap-1.5 rounded-md border border-ui-btn-border px-2.5 py-1 text-[11.5px] text-ui-t4 hover:bg-ui-hover hover:text-ui-t3"
+          >
+            {copied ? <Check className="size-3" /> : <Copy className="size-3" />}
+            {copied ? 'Copied' : 'Copy'}
+          </button>
+        )}
+      </div>
+
+      {/* A plain overflow-auto div rather than ScrollArea: Radix wraps children in a
+          display:table element that sizes to content instead of the parent, which let
+          long YAML lines escape the panel. Horizontal scroll is deliberate — wrapping
+          YAML would destroy the indentation that carries its meaning. */}
+      <div
+        ref={paneRef}
+        tabIndex={0}
+        role="region"
+        aria-label={`Manifest for ${node?.name ?? 'resource'}`}
+        className="scroll-themed mx-4 mt-3 mb-4 min-h-0 flex-1 overflow-auto rounded-md border border-ui-hairline bg-ui-bg"
+      >
+        {error ? (
+          <p className="flex items-start gap-2 p-4 text-[12.5px] text-ui-warn-text">
+            <AlertCircle className="mt-0.5 size-4 shrink-0" />
+            {error.message}
+          </p>
+        ) : isLoading ? (
+          <SkeletonLines />
+        ) : (
+          <pre className="w-max p-4 font-mono text-[11.5px] leading-relaxed whitespace-pre text-ui-t3">
+            {yaml}
+          </pre>
+        )}
+      </div>
+    </>
+  )
+}
+
+function SkeletonLines() {
+  return (
+    <div className="flex flex-col gap-2 p-4">
+      {Array.from({ length: 12 }, (_, i) => (
+        <div
+          key={i}
+          className={cn('h-3 animate-pulse rounded bg-ui-hover', i % 3 === 0 && 'w-2/3')}
+        />
+      ))}
+    </div>
+  )
+}
