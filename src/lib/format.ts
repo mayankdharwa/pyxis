@@ -54,6 +54,21 @@ export function commitUrl(repoURL?: string, revision?: string): string | undefin
   return `${base}/commit/${revision}`
 }
 
+/** `registry.io:5000/team/my-service:3524eda7` → `{ name: 'my-service', tag: '3524eda7' }` */
+export function parseImage(image?: string): { name: string; tag?: string } | undefined {
+  if (!image) return undefined
+  const withoutDigest = image.split('@')[0]
+  const slash = withoutDigest.lastIndexOf('/')
+  const colon = withoutDigest.lastIndexOf(':')
+  // A colon before the last slash is a registry port, not a tag separator.
+  const hasTag = colon > slash
+  const path = hasTag ? withoutDigest.slice(0, colon) : withoutDigest
+  return {
+    name: path.split('/').pop() || path,
+    tag: hasTag ? withoutDigest.slice(colon + 1) : undefined,
+  }
+}
+
 /**
  * Commit history for one path on a branch.
  *

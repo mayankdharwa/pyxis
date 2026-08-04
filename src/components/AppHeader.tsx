@@ -1,5 +1,5 @@
 import { RefreshCw } from 'lucide-react'
-import { absoluteTime, relativeTime, repoLabel, shortSha } from '@/lib/format'
+import { absoluteTime, commitUrl, parseImage, relativeTime, repoLabel, shortSha } from '@/lib/format'
 import { compactAge } from '@/lib/units'
 import type { Theme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
@@ -21,6 +21,53 @@ function operationDuration(app: Application): string | undefined {
 
 function Dot({ className }: { className: string }) {
   return <span className={cn('size-1.5 shrink-0 rounded-full', className)} />
+}
+
+/**
+ * A revision, linked when we can resolve a URL for it. Falls back to plain text rather
+ * than guessing, so a Helm chart version or an unrecognised image tag never renders as a
+ * link that 404s.
+ */
+function Sha({
+  href,
+  title,
+  children,
+}: {
+  href?: string
+  title?: string
+  children: React.ReactNode
+}) {
+  const base = 'font-mono text-[14px] text-ui-t3'
+  if (!href) {
+    return (
+      <span className={base} title={title}>
+        {children}
+      </span>
+    )
+  }
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      title={title}
+      className={cn(base, 'underline-offset-2 hover:text-ui-accent-text hover:underline')}
+    >
+      {children}
+    </a>
+  )
+}
+
+/** Provenance pair on the meta line: T4 label, T3 value. */
+function Meta({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <span className="flex items-baseline gap-1.5">
+      <span className="text-[10px] tracking-[0.08em] whitespace-nowrap text-ui-t4 uppercase">
+        {label}
+      </span>
+      <span className="text-ui-t3">{children}</span>
+    </span>
+  )
 }
 
 /** Labelled slot — only Deployed and Last operation earn one (spec §3.2.4). */
@@ -68,16 +115,27 @@ export function AppHeader({
           ? 'bg-ui-t4'
           : 'bg-ui-warn'
 
-  const meta = [
-    [app.spec.project, repoLabel(source?.repoURL)].filter(Boolean).join(' / '),
-    source?.path || source?.chart
-      ? `${source.path ?? source.chart}${source.targetRevision ? `@${source.targetRevision}` : ''}`
-      : undefined,
-    auto ? `auto-sync${auto.selfHeal ? ' + self-heal' : ''}` : 'manual sync',
-    destination
-      ? `${destination.name ?? destination.server ?? '—'} — ns ${destination.namespace ?? '—'}`
-      : undefined,
-  ].filter(Boolean) as string[]
+  const chartRef = source?.path || source?.chart
+  const sourcePath = chartRef
+    ? `${chartRef}${source?.targetRevision ? `@${source.targetRevision}` : ''}`
+    : undefined
+  // Two unrelated commits. `deploy.revision` is a chart commit — ArgoCD's source is the
+  // chart repo — while the service's own commit only ever appears as its image tag.
+  const parsedImage = parseImage(image)
+  const chartCommitHref = commitUrl(source?.repoURL, deploy?.revision)
+
+  /**
+   * The service commit is shown but deliberately not linked. ArgoCD knows only the chart
+   * repo and an image reference, and an image name does not identify its repository: a
+   * multi-module repo publishes several differently-named images, so `<name>-worker` can
+   * come from a repo called something else entirely. Deriving a URL from the image name
+   * produces links that look real and 404, which is worse than plain text. Only the chart
+   * revision, which comes from `spec.source.repoURL`, is linkable.
+   */
+  const hasAppCommit = Boolean(parsedImage?.tag)
+  const deployedSha = hasAppCommit ? parsedImage?.tag : shortSha(deploy?.revision)
+  const deployedHref = hasAppCommit ? undefined : chartCommitHref
+  const deployedTitle = hasAppCommit ? image : (deploy?.revision ?? undefined)
 
   return (
     <div className="sticky top-0 z-5 bg-ui-bg pt-4.5 pb-3">
@@ -134,28 +192,54 @@ export function AppHeader({
         </div>
       </div>
 
-      <div className="mt-1.5 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[11.5px] text-ui-t4">
-        {meta.map((item, i) => (
-          <span key={item} className="flex items-center gap-3.5">
-            {i > 0 && <span className="text-ui-sep">·</span>}
-            <span>{item}</span>
-          </span>
-        ))}
+      <div className="mt-1.5 flex flex-wrap items-baseline gap-x-5 gap-y-1 text-[11.5px]">
+        <Meta label="Namespace">
+          <span className="font-mono">{destination?.namespace ?? '—'}</span>
+        </Meta>
+
+        <Meta label="Source">
+          <span>{repoLabel(source?.repoURL)}</span>
+          {sourcePath && <span className="ml-1.5 font-mono text-ui-t3-dim">{sourcePath}</span>}
+        </Meta>
+
+        <Meta label="Project">{app.spec.project ?? '—'}</Meta>
+
+        {/* Unlabelled and dimmer: true but rarely what you came to read. */}
+        <span className="flex items-center gap-2 text-ui-t4">
+          <span>{destination?.name ?? destination?.server ?? '—'}</span>
+          <span className="text-ui-sep">·</span>
+          <span>{auto ? `auto-sync${auto.selfHeal ? ' + self-heal' : ''}` : 'manual sync'}</span>
+        </span>
       </div>
 
       <div className="mt-4 flex flex-wrap items-center gap-x-6.5 gap-y-2">
+        {/* Two different commits, so two slots: the service build a developer is looking
+            for, and the chart revision ArgoCD actually reconciles. Each links to its own
+            repo — conflating them is what made the old single slot misleading. */}
         <Fact label="Deployed">
-          <span
-            className="font-mono text-[14px] text-ui-t3"
-            title={deploy?.revision ?? undefined}
-          >
-            {shortSha(deploy?.revision)}
-          </span>
+          <Sha href={deployedHref} title={deployedTitle}>
+            {deployedSha}
+          </Sha>
           <span className="text-[11.5px] text-ui-t4" title={absoluteTime(deploy?.deployedAt)}>
+            {parsedImage?.name ? `${parsedImage.name} · ` : ''}
             {deploy?.deployedAt ? `${compactAge(deploy.deployedAt)} ago` : '—'}
-            {image ? ` · ${image.split('/').pop()}` : ''}
           </span>
         </Fact>
+
+        {hasAppCommit && (
+          <Fact label="Chart">
+            <Sha
+              href={chartCommitHref}
+              title={
+                deploy?.revision
+                  ? `${deploy.revision} — chart commit in ${repoLabel(source?.repoURL)}`
+                  : undefined
+              }
+            >
+              {shortSha(deploy?.revision)}
+            </Sha>
+          </Fact>
+        )}
 
         {op?.phase && (
           <Fact label="Last operation">
