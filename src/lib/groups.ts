@@ -6,12 +6,12 @@ export interface AppGroup {
 }
 
 /**
- * Groups by the first `-` segment of the app name (`arc-runner-kops` → `arc`).
+ * Groups by the first `-` segment of the app name (`web-runner-eu` → `web`).
  *
- * The spec says "group by project", but every app here sits in project
- * `default`, which would collapse to a single group of 78 and defeat the point;
- * its own examples (`arc`, `atrp`) are name prefixes. First-segment is the
- * predictable version of that — no clustering heuristics to debug.
+ * Grouping by ArgoCD project would be the obvious choice, but installations that leave
+ * every application in `default` collapse to a single group, which defeats the point.
+ * First-segment grouping is predictable and needs no clustering heuristics; it does mean
+ * a deep shared prefix produces one large group.
  */
 export function groupByPrefix(apps: Application[]): AppGroup[] {
   const buckets = new Map<string, Application[]>()

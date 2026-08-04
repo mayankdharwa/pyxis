@@ -37,8 +37,7 @@ Endpoints used, all read-only:
 | Application list | `GET /applications` |
 | Selected application | `GET /applications/{name}` |
 | Live resources | `GET /applications/{name}/resource-tree` |
-| Commit message/author | `GET /applications/{name}/revisions/{rev}/metadata` |
-| Pod manifest (container names) | `GET /applications/{name}/resource?kind=Pod&…` |
+| Resource manifest (YAML modal, pod container names) | `GET /applications/{name}/resource` |
 | Pod logs | `GET /applications/{name}/pods/{pod}/logs` |
 | Cluster names | `GET /clusters` |
 | Signed-in user | `GET /session/userinfo` |
@@ -58,10 +57,11 @@ The two revisions on an Application mean different things:
   SHA of `targetRevision`, i.e. **repository HEAD**.
 - highest-`id` entry in `status.history` — the revision actually **rolled out**.
 
-`practo-helm-charts` holds many applications on one branch, so HEAD is *shared*.
-Deploying any single app moves HEAD, and every other app in the repo immediately has
+A chart repo that holds many applications on one branch has a *shared* HEAD. Deploying
+any single app moves it, and every other app in that repo immediately has
 `sync.revision != history[].revision` while nothing about those apps changed. Treating
-that inequality as drift lights up the whole fleet.
+that inequality as drift lights up the whole fleet — this is the common case, not an
+edge case, and it is why the comparison is not used.
 
 ArgoCD already answers this correctly. It renders the manifests for **this app's own
 path** and diffs them against live state; `status.sync.status` is that verdict. An
@@ -75,7 +75,7 @@ The SHAs are still used, but only to pick wording once the app *is* OutOfSync:
 | `OutOfSync`, revisions differ | `this chart has undeployed changes on master` |
 | `OutOfSync`, revisions equal | `live resources differ from the deployed chart` |
 
-Two consequences of the shared repo, both deliberate:
+Three consequences of the shared repo, all deliberate:
 
 - **No commit author in the banner.** HEAD's author usually changed a *different* app,
   so attributing them to this app's drift is misleading. The
@@ -83,21 +83,50 @@ Two consequences of the shared repo, both deliberate:
 - **The banner links to path-scoped history** (`/commits/<branch>/<path>`), not a
   repo-wide compare, so it lists only commits touching this chart. See
   `pathHistoryUrl` in `src/lib/format.ts`.
+- **The service's own commit is shown but not linked.** See below.
+
+## Why the service commit is not a link
+
+The header shows two different revisions, and only one of them is linkable:
+
+| Slot | Value | Linked to |
+| --- | --- | --- |
+| `DEPLOYED` | the image tag, e.g. `3524eda7` | nothing |
+| `CHART` | `status.history[].revision` | `spec.source.repoURL` at that commit |
+
+ArgoCD knows the chart repo and a list of image references. It never learns which
+repository built an image, and the image name does not identify one — a multi-module repo
+publishes several differently-named images, so `<name>-worker` may come from a repo called
+something else. Any URL derived from the image name is a guess that cannot detect its own
+failure, and a link that 404s is worse than plain text.
+
+To make it linkable, the mapping has to come from data rather than a convention. In
+preference order:
+
+1. **An annotation on the Application** carrying the repo, e.g.
+   `argo-lite.dev/source-repo: https://github.com/org/repo`. Set it in your base chart
+   and every service gets it for free. Read it, fall back to plain text when absent.
+2. **The OCI `org.opencontainers.image.source` label** on the image — correct by
+   construction, but needs registry credentials the UI does not have.
+3. **An explicit image → repo map** in this repo. Accurate, but hand-maintained.
+
+None is implemented; the tag renders as text, with the full image reference in `title`.
 
 ## Layout
 
 ```
 ┌────────────────┬───────────────────────────────────────────┐
 │ Argo Lite   ▾  │ ally-worker-prod  ● Healthy · Synced 26d  │  sticky
-│ Search      /  │ default/charts · auto-sync · ns …         │
+│ Search     / ✕ │ default/charts · auto-sync · ns …         │
 │ All Attn Healthy├──────────────────────────────────────────┤
-│ NEEDS ATTENTION│ ▎drift / failed / degraded / syncing      │  T1, only when wrong
-│  ▎payments-api │──────────────────────────────────────────│
-│    Degraded ·… │ Deployed 51f6a74 26d ago  Last op Succeed │
-│ ARC          8 ├───────────────────────────────────────────┤
-│  · arc-runner… │ Pods 3 │ Deployments 1 │ …    filter  cols│
+│ ▾ ALLY       3 │ ▎drift / failed / degraded / syncing      │  T1, only when wrong
+│  · ally-…-uat  │──────────────────────────────────────────│
+│ ▾ ARC        8 │ Deployed 51f6a74 26d ago  Last op Succeed │
+│  ▎arc-runner-… ├───────────────────────────────────────────┤
+│    Degraded ·… │ Pods 3 │ Deployments 1 │ …    filter  cols│
 │  · arc-…       │ Name  Health Status Node Ready CPU Mem … │
 └────────────────┴───────────────────────────────────────────┘
+                   row click → YAML modal · pods also get Logs
 ```
 
 ### Emphasis budget
@@ -119,13 +148,15 @@ Consequences worth knowing before editing:
 
 ### Sidebar
 
-Apps that need attention are pinned to the top, sorted by severity (`failed` →
-`degraded` → `outOfSync` → `syncing`) then recency, each with a reason line. Everything
-else goes quiet and dense, grouped by the first segment of the app name and
-collapsible — collapse state persists in `localStorage`. See `src/lib/attention.ts`.
+Every app stays in its own group — grouped by the first segment of the app name,
+collapsible, with collapse state persisted in `localStorage`. Apps needing attention are
+**not** lifted into a pinned section; they keep their place and are marked in situ with
+an amber (or red, or accent) left edge, wash, and a reason line. The `Attention` chip is
+what isolates them, and it filters *before* grouping. See `src/lib/attention.ts`.
 
 Keyboard: `/` focuses search, `j`/`k` and arrows move selection, `Esc` leaves the search
-field.
+field. `navigable` is rebuilt from the rendered groups, so `j`/`k` walk exactly what is
+on screen and skip collapsed groups.
 
 ### Resource table
 
@@ -143,8 +174,21 @@ Machine values are never rendered raw — `cpu 2000` becomes `2 vCPU`, `memory
 these as Kubernetes `MilliValue()`, i.e. thousandths, which is why `src/lib/units.ts`
 divides by 1000.
 
-Clicking a pod row opens its logs (last 500 lines, polled), with a container picker for
-multi-container pods.
+### Row interactions
+
+Clicking **any** row — every kind, not just pods — opens a modal with that resource's
+live manifest as YAML, fetched from `/applications/{app}/resource` and serialised with
+`yaml` at `lineWidth: 0` so nothing is folded. The modal scrolls horizontally rather
+than wrapping, because wrapped YAML loses the indentation that carries its meaning.
+
+`metadata.managedFields` is stripped — server-side-apply bookkeeping, routinely longer
+than the spec it describes. The header says `managedFields hidden` so the omission is
+never silent. Everything else is shown exactly as ArgoCD returns it.
+
+Pods additionally carry a **Logs** button in the name cell, which stops propagation and
+opens the log drawer instead (last 500 lines, polled, with a container picker for
+multi-container pods). It is always visible rather than hover-only: the row click is
+already spent on YAML, so logs need an affordance you can see.
 
 ## Theming
 
@@ -162,7 +206,8 @@ script in `index.html` before first paint to avoid a flash. That script and
 
 ## Stack
 
-React 19 · TypeScript · Vite 8 · Tailwind CSS v4 · shadcn/ui (Radix) · TanStack Query · Inter
+React 19 · TypeScript · Vite 8 · Tailwind CSS v4 · shadcn/ui (Radix) · TanStack Query ·
+`yaml` · Inter
 
 shadcn components are copied into `src/components/ui/` and are ours to edit; only the
 five actually used are kept. Add more with `npx shadcn@latest add <name>`.
@@ -194,7 +239,7 @@ npm run lint     # oxlint
 - Read-only by design: no sync, rollback, restart, or delete anywhere.
 - No routing, so the selected app is not linkable and resets on reload.
 - Logs are a polled tail, not a live `follow` stream.
-- Row click opens a drawer for pods only; other kinds have no drawer yet.
+- The YAML modal is read-only; no editing or applying.
 
 ### Where the UI stops short of the spec, and why
 
