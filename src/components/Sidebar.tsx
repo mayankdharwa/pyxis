@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight, Search, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, Search, Star, X } from 'lucide-react'
 import {
   Select,
   SelectContent,
@@ -8,6 +8,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { classify, needsAttention, type Tone } from '@/lib/attention'
+import { readFavorites, writeFavorites } from '@/lib/favorites'
 import { groupByPrefix, readCollapsed, writeCollapsed } from '@/lib/groups'
 import { compactAge } from '@/lib/units'
 import { ALL_CLUSTERS } from '@/lib/clusters'
@@ -16,13 +17,23 @@ import type { Application } from '@/api/types'
 
 type StatusFilter = 'all' | 'attention' | 'healthy'
 
-/** Left edge + wash for an attention row, per tone. Static strings so Tailwind sees them. */
-const ROW_TONE: Record<Tone, string> = {
-  warn: 'border-l-ui-warn-edge bg-[linear-gradient(to_right,var(--ui-warn-wash-row),transparent_70%)]',
-  bad: 'border-l-ui-bad-edge bg-[linear-gradient(to_right,var(--ui-bad-wash-row),transparent_70%)]',
-  accent:
-    'border-l-ui-accent-edge bg-[linear-gradient(to_right,var(--ui-accent-wash-soft),transparent_70%)]',
+/** Collapse key for the pinned group; prefix keys are never underscore-wrapped. */
+const FAVORITES_KEY = '__favorites__'
+
+/** Per-tone row treatment, split so edge and wash are chosen independently. */
+const ROW_EDGE: Record<Tone, string> = {
+  warn: 'border-l-ui-warn-edge',
+  bad: 'border-l-ui-bad-edge',
+  accent: 'border-l-ui-accent-edge',
 }
+
+const ROW_WASH: Record<Tone, string> = {
+  warn: 'bg-[linear-gradient(to_right,var(--ui-warn-wash-row),transparent_70%)]',
+  bad: 'bg-[linear-gradient(to_right,var(--ui-bad-wash-row),transparent_70%)]',
+  accent: 'bg-[linear-gradient(to_right,var(--ui-accent-wash-soft),transparent_70%)]',
+}
+
+const SELECTED_WASH = 'bg-[linear-gradient(to_right,var(--ui-accent-wash),transparent_78%)]'
 
 const DOT_TONE: Record<Tone, string> = {
   warn: 'bg-ui-warn',
@@ -60,7 +71,18 @@ export function Sidebar({
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<StatusFilter>('all')
   const [collapsed, setCollapsed] = useState<Set<string>>(readCollapsed)
+  const [favorites, setFavorites] = useState<Set<string>>(readFavorites)
   const searchRef = useRef<HTMLInputElement>(null)
+
+  const toggleFavorite = (name: string) => {
+    setFavorites((prev) => {
+      const next = new Set(prev)
+      if (next.has(name)) next.delete(name)
+      else next.add(name)
+      writeFavorites(next)
+      return next
+    })
+  }
 
   const toggleGroup = (key: string) => {
     setCollapsed((prev) => {
@@ -84,25 +106,38 @@ export function Sidebar({
 
   const attentionCount = useMemo(() => searched.filter(needsAttention).length, [searched])
 
-  // Apps stay in their group regardless of state; the Attention chip is what
-  // isolates them, so there is no pinned section competing with the grouping.
+  // Attention is derived, so those apps stay in their group and the Attention chip
+  // isolates them. Favorites are chosen, so they get a pinned group — the whole point
+  // of starring one is that it stops moving.
   const listed = useMemo(() => {
     if (filter === 'attention') return searched.filter(needsAttention)
     if (filter === 'healthy') return searched.filter((a) => !needsAttention(a))
     return searched
   }, [searched, filter])
 
-  const groups = useMemo(() => groupByPrefix(listed), [listed])
+  const favoriteApps = useMemo(
+    () =>
+      listed
+        .filter((a) => favorites.has(a.metadata.name))
+        .sort((a, b) => a.metadata.name.localeCompare(b.metadata.name)),
+    [listed, favorites],
+  )
+
+  const groups = useMemo(
+    () => groupByPrefix(listed.filter((a) => !favorites.has(a.metadata.name))),
+    [listed, favorites],
+  )
 
   // Flat order of what is actually on screen, so j/k walks exactly what the eye sees.
   const navigable = useMemo(() => {
     const names: string[] = []
+    if (!collapsed.has(FAVORITES_KEY)) names.push(...favoriteApps.map((a) => a.metadata.name))
     for (const group of groups) {
       if (collapsed.has(group.key)) continue
       names.push(...group.apps.map((a) => a.metadata.name))
     }
     return names
-  }, [groups, collapsed])
+  }, [favoriteApps, groups, collapsed])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -241,34 +276,52 @@ export function Sidebar({
                   : 'No healthy applications'}
           </p>
         ) : (
-          groups.map((group) => (
-            <div key={group.key}>
-              <GroupHeader
-                label={group.key}
-                count={group.apps.length}
-                collapsed={collapsed.has(group.key)}
-                onToggle={() => toggleGroup(group.key)}
-              />
-              {!collapsed.has(group.key) &&
-                group.apps.map((app) =>
-                  needsAttention(app) ? (
-                    <AttentionRow
+          <>
+            {favoriteApps.length > 0 && (
+              <div>
+                <GroupHeader
+                  label="Favorites"
+                  count={favoriteApps.length}
+                  tone="accent"
+                  collapsed={collapsed.has(FAVORITES_KEY)}
+                  onToggle={() => toggleGroup(FAVORITES_KEY)}
+                />
+                {!collapsed.has(FAVORITES_KEY) &&
+                  favoriteApps.map((app) => (
+                    <Row
                       key={app.metadata.name}
                       app={app}
                       selected={selected === app.metadata.name}
                       onSelect={onSelect}
+                      favorite
+                      onToggleFavorite={toggleFavorite}
                     />
-                  ) : (
-                    <QuietRow
+                  ))}
+              </div>
+            )}
+
+            {groups.map((group) => (
+              <div key={group.key}>
+                <GroupHeader
+                  label={group.key}
+                  count={group.apps.length}
+                  collapsed={collapsed.has(group.key)}
+                  onToggle={() => toggleGroup(group.key)}
+                />
+                {!collapsed.has(group.key) &&
+                  group.apps.map((app) => (
+                    <Row
                       key={app.metadata.name}
                       app={app}
                       selected={selected === app.metadata.name}
                       onSelect={onSelect}
+                      favorite={false}
+                      onToggleFavorite={toggleFavorite}
                     />
-                  ),
-                )}
-            </div>
-          ))
+                  ))}
+              </div>
+            ))}
+          </>
         )}
       </div>
     </aside>
@@ -278,11 +331,14 @@ export function Sidebar({
 function GroupHeader({
   label,
   count,
+  tone,
   collapsed,
   onToggle,
 }: {
   label: string
   count: number
+  /** Accent marks the pinned Favorites group so it reads as chosen, not derived. */
+  tone?: 'accent'
   collapsed: boolean
   onToggle: () => void
 }) {
@@ -293,8 +349,22 @@ function GroupHeader({
       ) : (
         <ChevronDown className="size-3 text-ui-t4-dim" />
       )}
-      <span className="text-[10px] tracking-[0.1em] text-ui-t4 uppercase">{label}</span>
-      <span className="h-px flex-1 bg-[linear-gradient(to_right,var(--ui-hairline),transparent)]" />
+      <span
+        className={cn(
+          'text-[10px] tracking-[0.1em] uppercase',
+          tone === 'accent' ? 'text-ui-accent-text' : 'text-ui-t4',
+        )}
+      >
+        {label}
+      </span>
+      <span
+        className={cn(
+          'h-px flex-1',
+          tone === 'accent'
+            ? 'bg-[linear-gradient(to_right,var(--ui-accent-edge),transparent)]'
+            : 'bg-[linear-gradient(to_right,var(--ui-hairline),transparent)]',
+        )}
+      />
       <span className="text-[10px] text-ui-t4">{count}</span>
     </>
   )
@@ -311,80 +381,107 @@ function GroupHeader({
   )
 }
 
-function AttentionRow({
+/**
+ * One row for every application. The star is a sibling of the row button, not a child:
+ * nesting buttons is invalid HTML, which is why the two former row components are one.
+ */
+function Row({
   app,
   selected,
   onSelect,
+  favorite,
+  onToggleFavorite,
 }: {
   app: Application
   selected: boolean
   onSelect: (name: string) => void
+  favorite: boolean
+  onToggleFavorite: (name: string) => void
 }) {
+  const name = app.metadata.name
   const state = classify(app)
-  if (!state) return null
-
-  return (
-    <button
-      type="button"
-      onClick={() => onSelect(app.metadata.name)}
-      className={cn(
-        'grid w-full grid-cols-[6px_1fr_auto] items-center gap-2.5 border-l-2 px-3.5 py-2 text-left',
-        ROW_TONE[state.tone],
-        selected && 'border-l-ui-accent',
-      )}
-    >
-      <span className={cn('size-1.5 rounded-full', DOT_TONE[state.tone])} />
-      <span className="min-w-0">
-        <span className="block truncate text-[13px] font-medium text-ui-name">
-          {app.metadata.name}
-        </span>
-        <span className={cn('block truncate text-[11px]', REASON_TONE[state.tone])}>
-          {state.label}
-          {state.detail ? ` · ${state.detail}` : ''}
-        </span>
-      </span>
-      <span className="text-[10px] text-ui-t4">{state.since ? compactAge(state.since) : ''}</span>
-    </button>
-  )
-}
-
-function QuietRow({
-  app,
-  selected,
-  onSelect,
-}: {
-  app: Application
-  selected: boolean
-  onSelect: (name: string) => void
-}) {
   const namespace = app.spec.destination?.namespace
-  // Only when it adds something the name does not already say.
-  const suffix = namespace && namespace !== app.metadata.name ? namespace : undefined
+
+  // Attention rows trade the namespace for how long the app has been in that state.
+  const trailing = state
+    ? state.since
+      ? compactAge(state.since)
+      : ''
+    : namespace && namespace !== name
+      ? namespace
+      : ''
+
+  // Resolved explicitly rather than layered, so no class-merge ordering decides which
+  // background wins on a row that is both selected and in trouble.
+  const edge = selected
+    ? 'border-l-ui-accent'
+    : state
+      ? ROW_EDGE[state.tone]
+      : 'border-l-transparent'
+  const wash = selected ? SELECTED_WASH : state ? ROW_WASH[state.tone] : 'hover:bg-ui-hover'
 
   return (
-    <button
-      type="button"
-      onClick={() => onSelect(app.metadata.name)}
-      className={cn(
-        'grid w-full grid-cols-[5px_1fr_auto] items-center gap-2.5 border-l-2 border-l-transparent px-3.5 py-[7px] text-left',
-        selected
-          ? 'border-l-ui-accent bg-[linear-gradient(to_right,var(--ui-accent-wash),transparent_78%)]'
-          : 'hover:bg-ui-hover',
-      )}
-    >
-      <span className={cn('size-[5px] rounded-full', selected ? 'bg-ui-ok' : 'bg-ui-ok-dim')} />
-      <span
+    <div className={cn('group flex items-center border-l-2', edge, wash)}>
+      <button
+        type="button"
+        onClick={() => onSelect(name)}
         className={cn(
-          'truncate text-[13px]',
-          selected ? 'font-medium text-ui-name' : 'text-ui-t3-dim',
+          'grid min-w-0 flex-1 grid-cols-[6px_1fr_auto] items-center gap-2.5 pl-3.5 text-left',
+          state ? 'py-2' : 'py-[7px]',
         )}
       >
-        {app.metadata.name}
-      </span>
-      <span className="max-w-[80px] truncate text-[10px] text-ui-t4-dim" title={namespace}>
-        {suffix}
-      </span>
-    </button>
+        <span
+          className={cn(
+            'rounded-full',
+            state
+              ? cn('size-1.5', DOT_TONE[state.tone])
+              : cn('size-[5px]', selected ? 'bg-ui-ok' : 'bg-ui-ok-dim'),
+          )}
+        />
+        <span className="min-w-0">
+          <span
+            className={cn(
+              'block truncate text-[13px]',
+              state || selected ? 'font-medium text-ui-name' : 'text-ui-t3-dim',
+            )}
+          >
+            {name}
+          </span>
+          {state && (
+            <span className={cn('block truncate text-[11px]', REASON_TONE[state.tone])}>
+              {state.label}
+              {state.detail ? ` · ${state.detail}` : ''}
+            </span>
+          )}
+        </span>
+        <span
+          className={cn(
+            'max-w-[80px] truncate text-[10px]',
+            state ? 'text-ui-t4' : 'text-ui-t4-dim',
+          )}
+          title={namespace}
+        >
+          {trailing}
+        </span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => onToggleFavorite(name)}
+        aria-pressed={favorite}
+        aria-label={favorite ? `Remove ${name} from favorites` : `Add ${name} to favorites`}
+        className={cn(
+          'flex shrink-0 items-center self-stretch px-2.5 transition-opacity',
+          // Unstarred stays hidden until hover: an outline star on every row would be
+          // noise on a list this long.
+          favorite
+            ? 'text-ui-accent'
+            : 'text-ui-t4 opacity-0 group-hover:opacity-100 hover:text-ui-t3 focus-visible:opacity-100',
+        )}
+      >
+        <Star className={cn('size-3.5', favorite && 'fill-current')} />
+      </button>
+    </div>
   )
 }
 
