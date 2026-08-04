@@ -112,7 +112,12 @@ export function Sidebar({
         target instanceof HTMLTextAreaElement ||
         target?.isContentEditable
 
-      if (event.key === '/' && !typing) {
+      // This listener is on window, so it fires even while the resource sheet has focus.
+      // Without this the sidebar would keep reordering the page behind an open sheet.
+      if (document.querySelector('[role="dialog"]')) return
+
+      // Not `chord`: on some layouts `/` itself needs Shift.
+      if (event.key === '/' && !typing && !event.metaKey && !event.ctrlKey) {
         event.preventDefault()
         searchRef.current?.focus()
         return
@@ -122,6 +127,11 @@ export function Sidebar({
         return
       }
       if (typing) return
+
+      // Cmd/Ctrl/Alt + Arrow are the platform's own scroll shortcuts — Cmd+Down means
+      // "scroll to end" on macOS. Claiming them here stole them from every scrollable
+      // region in the app and preventDefault killed the native behaviour outright.
+      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
 
       const step = event.key === 'j' || event.key === 'ArrowDown' ? 1 : event.key === 'k' || event.key === 'ArrowUp' ? -1 : 0
       if (step === 0) return
