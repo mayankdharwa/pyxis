@@ -46,19 +46,23 @@ function withoutManagedFields(manifest: unknown): unknown {
 export function ResourceSheet({
   app,
   node,
+  tab,
+  onTabChange,
   onClose,
 }: {
   app: string
   node: ResourceNode | null
+  /** `?tab=` from the URL; anything unrecognised falls through to the default. */
+  tab?: string
+  onTabChange: (tab: string) => void
   onClose: () => void
 }) {
   const isPod = node?.kind === 'Pod'
   const tabs: Tab[] = isPod ? ['logs', 'config'] : ['config']
-  const [tab, setTab] = useState<Tab>('logs')
 
-  // Selecting a non-pod while the sheet is open removes the Logs tab; fall back rather
-  // than render an empty body.
-  const active: Tab = tabs.includes(tab) ? tab : tabs[0]
+  // Covers three cases at once: no tab in the URL, `?tab=logs` on a kind that has no logs,
+  // and a hand-edited value.
+  const active: Tab = tabs.find((name) => name === tab) ?? tabs[0]
 
   return (
     <Sheet open={node !== null} onOpenChange={(open) => !open && onClose()}>
@@ -90,7 +94,7 @@ export function ResourceSheet({
               <button
                 key={name}
                 type="button"
-                onClick={() => setTab(name)}
+                onClick={() => onTabChange(name)}
                 aria-current={active === name}
                 className={cn(
                   'border-b-2 px-3 py-2 text-[13px] capitalize transition-colors',

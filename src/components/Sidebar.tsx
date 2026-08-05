@@ -68,7 +68,7 @@ export function Sidebar({
 }: {
   apps: Application[]
   selected?: string
-  onSelect: (name: string) => void
+  onSelect: (name: string, opts?: { replace?: boolean }) => void
   clusters: { key: string; count: number }[]
   cluster: string
   onClusterChange: (value: string) => void
@@ -202,7 +202,9 @@ export function Sidebar({
       if (navigable.length === 0) return
       const index = selected ? navigable.indexOf(selected) : -1
       const next = index === -1 ? (step === 1 ? 0 : navigable.length - 1) : index + step
-      if (next >= 0 && next < navigable.length) onSelect(navigable[next])
+      // Replace: walking the list is browsing, and one history entry per row stepped over
+      // would make Back useless.
+      if (next >= 0 && next < navigable.length) onSelect(navigable[next], { replace: true })
     }
 
     window.addEventListener('keydown', onKeyDown)

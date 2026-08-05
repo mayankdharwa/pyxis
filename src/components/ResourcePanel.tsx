@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { ArrowDown, ArrowUp, Check, ChevronsUpDown, Copy, RotateCw } from 'lucide-react'
 import {
   DropdownMenu,
@@ -21,7 +21,7 @@ import {
   sortValue,
   type ColumnSpec,
 } from '@/lib/columns'
-import { groupByKind, type KindGroup } from '@/lib/resources'
+import { groupByKind, kindSlug, type KindGroup } from '@/lib/resources'
 import { compactAge, restartTier, sharedPrefix } from '@/lib/units'
 import { absoluteTime, pluralize } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -46,6 +46,8 @@ export function ResourcePanel({
   loading,
   error,
   stale,
+  kind,
+  onKindChange,
   onRetry,
   onInspect,
 }: {
@@ -53,24 +55,23 @@ export function ResourcePanel({
   loading: boolean
   error?: Error
   stale: boolean
+  /** Kind slug from the path; absent means "whichever tab sorts first". */
+  kind?: string
+  onKindChange: (kind: string) => void
   onRetry: () => void
   onInspect: (node: ResourceNode) => void
 }) {
   const groups = useMemo(() => groupByKind(tree?.nodes ?? []), [tree])
-  const [activeKind, setActiveKind] = useState<string>()
 
-  useEffect(() => {
-    if (groups.length === 0) return
-    if (!activeKind || !groups.some((g) => g.kind === activeKind)) setActiveKind(groups[0].kind)
-  }, [groups, activeKind])
-
-  const active = groups.find((g) => g.kind === activeKind) ?? groups[0]
+  // Falling back rather than redirecting keeps /apps/<name> a valid URL in its own right,
+  // and covers a slug for a kind this app does not have.
+  const active = groups.find((g) => kindSlug(g.kind) === kind?.toLowerCase()) ?? groups[0]
 
   return (
     <div className="mt-4.5 overflow-hidden rounded-lg border border-ui-hairline bg-ui-panel">
       <div className="scroll-themed overflow-x-auto">
         <div className="min-w-[1140px]">
-          <TabStrip groups={groups} active={active?.kind} onSelect={setActiveKind} />
+          <TabStrip groups={groups} active={active?.kind} onSelect={onKindChange} />
           {error ? (
             <ErrorState message={error.message} onRetry={onRetry} />
           ) : loading && !tree ? (
