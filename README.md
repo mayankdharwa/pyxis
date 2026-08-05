@@ -27,6 +27,28 @@ never reaches the browser bundle. `.env.local` is gitignored.
 > The proxy is only configured when `ARGOCD_SERVER` is set. Vite watches `.env.local`
 > and restarts itself when it changes, so no manual restart is needed.
 
+## Docker
+
+```sh
+docker build -t pyxis .
+docker run -p 8080:8080 --env-file .env.local pyxis   # http://localhost:8080
+```
+
+Two stages: node builds the bundle, Caddy serves it. `vite dev` is not in the image, so
+the `Caddyfile` takes over the dev proxy's two jobs — falling back to `index.html` for
+real routes like `/apps/foo/pod`, and forwarding `/api/v1` to `ARGOCD_SERVER` with the
+bearer token attached. The token is read from the environment at request time and stays
+server-side, same as in dev.
+
+Caddy rather than nginx because its defaults already match what this app needs. nginx
+buffers proxied responses by default, which stalls the `follow=true` pod log stream, and
+leaves `proxy_ssl_server_name` off, which breaks TLS to an ArgoCD behind SNI routing.
+Both are one line to fix and neither fails loudly.
+
+With `ARGOCD_SERVER` unset the app still serves and `/api/v1` returns 503 — the
+`.env.local` note in the API error text is about dev, where an unproxied call reaches
+Vite's SPA fallback and comes back as HTML instead.
+
 ## How it talks to ArgoCD
 
 The browser calls `/api/v1/*` on the dev server, which proxies to `ARGOCD_SERVER` with

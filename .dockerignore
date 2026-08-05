@@ -1,0 +1,7 @@
+.git
+node_modules
+dist
+
+# Holds a real ArgoCD token — must never reach an image layer.
+.env.local
+*.local

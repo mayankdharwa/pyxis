@@ -1,0 +1,27 @@
+# Serves the built bundle and stands in for the Vite dev proxy in vite.config.ts —
+# same two jobs: SPA fallback, and /api/v1 forwarded to ArgoCD with the bearer token
+# attached server-side so it never reaches the browser bundle.
+
+:8080 {
+	root * /srv
+	encode gzip
+
+	handle /api/v1/* {
+		reverse_proxy {$ARGOCD_SERVER} {
+			# Matches the dev proxy's changeOrigin: ArgoCD's ingress routes on Host.
+			header_up Host {upstream_hostport}
+			header_up Authorization "Bearer {$ARGOCD_TOKEN}"
+
+			transport http {
+				# ArgoCD is routinely fronted by a self-signed cert.
+				tls_insecure_skip_verify
+			}
+		}
+	}
+
+	handle {
+		# Real paths like /apps/foo/pod must serve the app, not 404 on reload.
+		try_files {path} /index.html
+		file_server
+	}
+}
