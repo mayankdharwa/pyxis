@@ -96,16 +96,19 @@ export const api = {
   async *streamPodLogs(
     app: string,
     pod: { namespace?: string; name?: string },
-    opts: { container?: string; tailLines?: number } = {},
+    opts: { container?: string; tailLines?: number; follow?: boolean; previous?: boolean } = {},
     signal?: AbortSignal,
   ): AsyncGenerator<string> {
     const q = new URLSearchParams({
       podName: pod.name ?? '',
       namespace: pod.namespace ?? '',
       tailLines: String(opts.tailLines ?? 500),
-      follow: 'true',
+      follow: String(opts.follow ?? true),
     })
     if (opts.container) q.set('container', opts.container)
+    // The previous container instance is already dead, so there's nothing to follow —
+    // callers pass follow: false alongside this.
+    if (opts.previous) q.set('previous', 'true')
 
     const res = await fetch(
       `/api/v1/applications/${encodeURIComponent(app)}/pods/${encodeURIComponent(pod.name ?? '')}/logs?${q}`,

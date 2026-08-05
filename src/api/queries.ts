@@ -117,3 +117,33 @@ export function usePodLogsStream(
 
   return { lines, error }
 }
+
+/**
+ * The previous container instance is already dead — nothing to follow, so this is a plain
+ * one-shot fetch rather than a stream, gated on `enabled` since it's only worth asking for
+ * when the reader has actually opted into seeing it (and a previous instance exists).
+ */
+export function usePodPreviousLogs(
+  app: string | undefined,
+  pod: { namespace?: string; name?: string } | null,
+  container: string | undefined,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: ['previous-logs', app, pod?.namespace, pod?.name, container],
+    queryFn: async ({ signal }) => {
+      const lines: string[] = []
+      for await (const line of api.streamPodLogs(
+        app!,
+        pod!,
+        { container, tailLines: 500, follow: false, previous: true },
+        signal,
+      )) {
+        lines.push(line)
+      }
+      return lines
+    },
+    enabled: enabled && Boolean(app && pod?.name),
+    retry: false,
+  })
+}

@@ -15,7 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { usePod, usePodLogsStream, useResourceManifest } from '@/api/queries'
+import { usePod, usePodLogsStream, usePodPreviousLogs, useResourceManifest } from '@/api/queries'
 import { useCopy } from '@/lib/clipboard'
 import { cn } from '@/lib/utils'
 import type { ResourceNode } from '@/api/types'
@@ -150,7 +150,25 @@ function LogsTab({ app, pod }: { app: string; pod: ResourceNode }) {
   }, [pod.name])
 
   const selected = container ?? containers[0]
+  const restartCount =
+    manifest?.status?.containerStatuses?.find((c) => c.name === selected)?.restartCount ?? 0
+  const canShowPrevious = restartCount > 0
+
+  const [showPrevious, setShowPrevious] = useState(false)
+  // A previous instance is per-container; switching either means "show me what's live here".
+  useEffect(() => {
+    setShowPrevious(false)
+  }, [pod.name, selected])
+
   const { lines, error } = usePodLogsStream(app, pod, selected)
+  const { data: previousLines, error: previousError } = usePodPreviousLogs(
+    app,
+    pod,
+    selected,
+    showPrevious && canShowPrevious,
+  )
+  const displayed = showPrevious ? previousLines : lines
+  const displayedError = showPrevious ? previousError : error
 
   // Follow the tail, but only while the reader is already there. New lines stream in
   // continuously, so scrolling down unconditionally would snatch the view back mid-read.
@@ -178,13 +196,13 @@ function LogsTab({ app, pod }: { app: string; pod: ResourceNode }) {
       autoScrolling.current = true
       el.scrollTop = el.scrollHeight
     }
-  }, [lines, paneRef])
+  }, [displayed, paneRef])
 
-  // A different stream starts pinned again, so switching container lands on its end
-  // rather than inheriting a scroll position from the container just left.
+  // A different stream starts pinned again, so switching container (or toggling Previous)
+  // lands on its end rather than inheriting a scroll position from the view just left.
   useEffect(() => {
     pinned.current = true
-  }, [pod.name, selected])
+  }, [pod.name, selected, showPrevious])
 
   return (
     <>
@@ -203,10 +221,27 @@ function LogsTab({ app, pod }: { app: string; pod: ResourceNode }) {
             </SelectContent>
           </Select>
         )}
-        <span className="ml-auto flex items-center gap-1.5 text-[11px] text-ui-t4-dim">
-          {!error && lines !== undefined && <span className="size-1.5 rounded-full bg-ui-ok" />}
-          {error ? null : lines === undefined ? 'connecting…' : 'live'}
-        </span>
+        <label
+          className={cn(
+            'flex items-center gap-1.5 text-[11px] text-ui-t4-dim',
+            !canShowPrevious && 'opacity-40',
+          )}
+        >
+          <input
+            type="checkbox"
+            checked={showPrevious}
+            disabled={!canShowPrevious}
+            onChange={(e) => setShowPrevious(e.target.checked)}
+            className="accent-ui-accent"
+          />
+          Previous
+        </label>
+        {!showPrevious && (
+          <span className="ml-auto flex items-center gap-1.5 text-[11px] text-ui-t4-dim">
+            {!error && lines !== undefined && <span className="size-1.5 rounded-full bg-ui-ok" />}
+            {error ? null : lines === undefined ? 'connecting…' : 'live'}
+          </span>
+        )}
       </div>
 
       <div
@@ -217,20 +252,22 @@ function LogsTab({ app, pod }: { app: string; pod: ResourceNode }) {
         aria-label={`Logs for ${pod.name}`}
         className="scroll-themed mx-4 mt-3 mb-4 min-h-0 flex-1 overflow-auto rounded-md border border-ui-hairline bg-ui-bg"
       >
-        {error ? (
+        {displayedError ? (
           <p className="flex items-start gap-2 p-4 text-[12.5px] text-ui-warn-text">
             <AlertCircle className="mt-0.5 size-4 shrink-0" />
-            {error.message}
+            {displayedError.message}
           </p>
-        ) : lines === undefined ? (
+        ) : displayed === undefined ? (
           <SkeletonLines />
-        ) : lines.length === 0 ? (
-          <p className="p-4 text-[12.5px] text-ui-t4">No log output yet.</p>
+        ) : displayed.length === 0 ? (
+          <p className="p-4 text-[12.5px] text-ui-t4">
+            {showPrevious ? 'No log output.' : 'No log output yet.'}
+          </p>
         ) : (
           // overflow-wrap:anywhere so long unbroken JSON payloads wrap instead of
           // overflowing horizontally; whitespace-pre-wrap alone only breaks on spaces.
           <pre className="p-4 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap text-ui-t3 [overflow-wrap:anywhere]">
-            {lines.join('\n')}
+            {displayed.join('\n')}
           </pre>
         )}
       </div>
