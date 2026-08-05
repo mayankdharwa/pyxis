@@ -16,6 +16,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { usePod, usePodLogs, useResourceManifest } from '@/api/queries'
+import { useCopy } from '@/lib/clipboard'
 import { cn } from '@/lib/utils'
 import type { ResourceNode } from '@/api/types'
 
@@ -227,7 +228,7 @@ function LogsTab({ app, pod }: { app: string; pod: ResourceNode }) {
 function ConfigTab({ app, node }: { app: string; node: ResourceNode | null }) {
   const paneRef = useFocusedPane()
   const { data, error, isLoading } = useResourceManifest(app, node)
-  const [copied, setCopied] = useState(false)
+  const { copied, copy } = useCopy()
 
   const yaml = useMemo(() => {
     if (!data) return ''
@@ -236,13 +237,6 @@ function ConfigTab({ app, node }: { app: string; node: ResourceNode | null }) {
     return stringify(withoutManagedFields(data), { lineWidth: 0 })
   }, [data])
 
-  const copy = () => {
-    void navigator.clipboard.writeText(yaml).then(() => {
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1200)
-    })
-  }
-
   return (
     <>
       <div className="flex items-center gap-2 px-4 pt-3">
@@ -250,7 +244,7 @@ function ConfigTab({ app, node }: { app: string; node: ResourceNode | null }) {
         {yaml && (
           <button
             type="button"
-            onClick={copy}
+            onClick={() => copy(yaml)}
             aria-label="Copy YAML"
             className="ml-auto flex items-center gap-1.5 rounded-md border border-ui-btn-border px-2.5 py-1 text-[11.5px] text-ui-t4 hover:bg-ui-hover hover:text-ui-t3"
           >

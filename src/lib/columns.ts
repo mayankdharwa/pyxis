@@ -1,4 +1,5 @@
 import type { ResourceNode } from '@/api/types'
+import { HEALTH_RANK } from './health'
 import { formatCpu, formatMemory, type Measure } from './units'
 
 export interface ColumnSpec {
@@ -15,7 +16,7 @@ export interface ColumnSpec {
    * like any other info column; the marker exists so the status filter can find it
    * without matching on a header string.
    */
-  kind?: 'cpu' | 'memory' | 'restarts' | 'age' | 'health' | 'name' | 'status'
+  role?: 'cpu' | 'memory' | 'restarts' | 'age' | 'health' | 'name' | 'status'
 }
 
 /**
@@ -23,25 +24,25 @@ export interface ColumnSpec {
  * `info` pairs ArgoCD attaches, so an unfamiliar kind still renders something.
  */
 const POD_COLUMNS: ColumnSpec[] = [
-  { id: 'name', header: 'Name', track: 'minmax(280px,2.2fr)', kind: 'name' },
-  { id: 'health', header: 'Health', track: '120px', kind: 'health' },
+  { id: 'name', header: 'Name', track: 'minmax(280px,2.2fr)', role: 'name' },
+  { id: 'health', header: 'Health', track: '120px', role: 'health' },
   {
     id: 'status',
     header: 'Status',
     track: '120px',
     info: ['Status Reason', 'Status'],
-    kind: 'status',
+    role: 'status',
   },
   { id: 'node', header: 'Node', track: 'minmax(170px,1fr)', info: ['Node'], mono: true },
   { id: 'ready', header: 'Ready', track: '76px', info: ['Containers', 'Ready'], numeric: true },
-  { id: 'cpu', header: 'CPU', track: '78px', info: ['Cpu', 'CPU'], numeric: true, kind: 'cpu' },
+  { id: 'cpu', header: 'CPU', track: '78px', info: ['Cpu', 'CPU'], numeric: true, role: 'cpu' },
   {
     id: 'memory',
     header: 'Memory',
     track: '92px',
     info: ['Memory'],
     numeric: true,
-    kind: 'memory',
+    role: 'memory',
   },
   {
     id: 'restarts',
@@ -49,9 +50,9 @@ const POD_COLUMNS: ColumnSpec[] = [
     track: '96px',
     info: ['Restart Count', 'Restarts'],
     numeric: true,
-    kind: 'restarts',
+    role: 'restarts',
   },
-  { id: 'age', header: 'Age', track: '78px', numeric: true, kind: 'age' },
+  { id: 'age', header: 'Age', track: '78px', numeric: true, role: 'age' },
 ]
 
 export function columnsFor(kind: string, nodes: ResourceNode[]): ColumnSpec[] {
@@ -65,15 +66,15 @@ export function columnsFor(kind: string, nodes: ResourceNode[]): ColumnSpec[] {
   }
 
   return [
-    { id: 'name', header: 'Name', track: 'minmax(280px,2.2fr)', kind: 'name' },
-    { id: 'health', header: 'Health', track: '120px', kind: 'health' },
+    { id: 'name', header: 'Name', track: 'minmax(280px,2.2fr)', role: 'name' },
+    { id: 'health', header: 'Health', track: '120px', role: 'health' },
     ...seen.map((name) => ({
       id: name,
       header: name,
       track: 'minmax(110px,1fr)',
       info: [name],
     })),
-    { id: 'age', header: 'Age', track: '78px', numeric: true, kind: 'age' },
+    { id: 'age', header: 'Age', track: '78px', numeric: true, role: 'age' },
   ]
 }
 
@@ -95,23 +96,14 @@ export function rawInfo(node: ResourceNode, names?: string[]): string | undefine
 export function cellMeasure(node: ResourceNode, column: ColumnSpec): Measure | undefined {
   const raw = rawInfo(node, column.info)
   if (raw === undefined) return undefined
-  if (column.kind === 'cpu') return formatCpu(raw)
-  if (column.kind === 'memory') return formatMemory(raw)
+  if (column.role === 'cpu') return formatCpu(raw)
+  if (column.role === 'memory') return formatMemory(raw)
   return { value: raw, unit: '', raw }
-}
-
-const HEALTH_RANK: Record<string, number> = {
-  Degraded: 0,
-  Missing: 1,
-  Unknown: 2,
-  Progressing: 3,
-  Suspended: 4,
-  Healthy: 5,
 }
 
 /** Sort value for a column — numbers stay numeric so 10 does not precede 9. */
 export function sortValue(node: ResourceNode, column: ColumnSpec): number | string {
-  switch (column.kind) {
+  switch (column.role) {
     case 'name':
       return node.name ?? ''
     case 'health':

@@ -1,15 +1,11 @@
 import { RefreshCw } from 'lucide-react'
+import { lastDeploy } from '@/lib/deploy'
 import { absoluteTime, commitUrl, parseImage, relativeTime, repoLabel, shortSha } from '@/lib/format'
+import { HEALTH_DOT } from '@/lib/health'
 import { compactAge } from '@/lib/units'
 import type { Theme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 import type { Application } from '@/api/types'
-
-function lastDeploy(app: Application) {
-  const history = app.status?.history
-  if (!history?.length) return undefined
-  return history.reduce((best, h) => ((h.id ?? 0) >= (best.id ?? 0) ? h : best), history[0])
-}
 
 function operationDuration(app: Application): string | undefined {
   const op = app.status?.operationState
@@ -28,7 +24,7 @@ function Dot({ className }: { className: string }) {
  * than guessing, so a Helm chart version or an unrecognised image tag never renders as a
  * link that 404s.
  */
-function Sha({
+function Revision({
   href,
   title,
   children,
@@ -106,14 +102,7 @@ export function AppHeader({
   const image = app.status?.summary?.images?.[0]
   const destination = app.spec.destination
 
-  const healthDot =
-    health === 'Healthy'
-      ? 'bg-ui-ok'
-      : health === 'Progressing'
-        ? 'bg-ui-accent'
-        : health === 'Suspended'
-          ? 'bg-ui-t4'
-          : 'bg-ui-warn'
+  const healthDot = HEALTH_DOT[health ?? 'Unknown'] ?? 'bg-ui-t4-dim'
 
   const chartRef = source?.path || source?.chart
   const sourcePath = chartRef
@@ -217,9 +206,9 @@ export function AppHeader({
             for, and the chart revision ArgoCD actually reconciles. Each links to its own
             repo — conflating them is what made the old single slot misleading. */}
         <Fact label="Deployed">
-          <Sha href={deployedHref} title={deployedTitle}>
+          <Revision href={deployedHref} title={deployedTitle}>
             {deployedSha}
-          </Sha>
+          </Revision>
           <span className="text-[11.5px] text-ui-t4" title={absoluteTime(deploy?.deployedAt)}>
             {parsedImage?.name ? `${parsedImage.name} · ` : ''}
             {deploy?.deployedAt ? `${compactAge(deploy.deployedAt)} ago` : '—'}
@@ -228,7 +217,7 @@ export function AppHeader({
 
         {hasAppCommit && (
           <Fact label="Chart">
-            <Sha
+            <Revision
               href={chartCommitHref}
               title={
                 deploy?.revision
@@ -237,7 +226,7 @@ export function AppHeader({
               }
             >
               {shortSha(deploy?.revision)}
-            </Sha>
+            </Revision>
           </Fact>
         )}
 

@@ -20,7 +20,7 @@ import { readFavorites, writeFavorites } from '@/lib/favorites'
 import { groupByPrefix, readCollapsed, writeCollapsed } from '@/lib/groups'
 import { compactAge } from '@/lib/units'
 import { ALL_CLUSTERS } from '@/lib/clusters'
-import { cn } from '@/lib/utils'
+import { cn, toggleInSet } from '@/lib/utils'
 import type { Application } from '@/api/types'
 
 type StatusFilter = 'all' | 'attention' | 'healthy'
@@ -84,9 +84,7 @@ export function Sidebar({
 
   const toggleFavorite = (name: string) => {
     setFavorites((prev) => {
-      const next = new Set(prev)
-      if (next.has(name)) next.delete(name)
-      else next.add(name)
+      const next = toggleInSet(prev, name)
       writeFavorites(next)
       return next
     })
@@ -94,9 +92,7 @@ export function Sidebar({
 
   const toggleGroup = (key: string) => {
     setCollapsed((prev) => {
-      const next = new Set(prev)
-      if (next.has(key)) next.delete(key)
-      else next.add(key)
+      const next = toggleInSet(prev, key)
       writeCollapsed(next)
       return next
     })

@@ -21,25 +21,13 @@ import {
   sortValue,
   type ColumnSpec,
 } from '@/lib/columns'
+import { HEALTH_DOT, isUnhealthy } from '@/lib/health'
 import { groupByKind, kindSlug, type KindGroup } from '@/lib/resources'
 import { compactAge, restartTier, sharedPrefix } from '@/lib/units'
 import { absoluteTime, pluralize } from '@/lib/format'
-import { cn } from '@/lib/utils'
+import { useCopy } from '@/lib/clipboard'
+import { cn, toggleInSet } from '@/lib/utils'
 import type { ResourceNode, ResourceTree } from '@/api/types'
-
-const HEALTH_DOT: Record<string, string> = {
-  Healthy: 'bg-ui-ok',
-  Progressing: 'bg-ui-accent',
-  Degraded: 'bg-ui-bad',
-  Missing: 'bg-ui-warn',
-  Suspended: 'bg-ui-t4',
-  Unknown: 'bg-ui-t4-dim',
-}
-
-function isUnhealthy(node: ResourceNode): boolean {
-  const status = node.health?.status
-  return Boolean(status && status !== 'Healthy' && status !== 'Suspended')
-}
 
 export function ResourcePanel({
   tree,
@@ -109,7 +97,7 @@ function TabStrip({
   return (
     <div className="flex items-center gap-0.5 border-b border-ui-hairline px-3.5 pt-2.5">
       {groups.map((group) => {
-        const troubled = group.nodes.filter(isUnhealthy).length
+        const troubled = group.nodes.filter((n) => isUnhealthy(n.health)).length
         const isActive = group.kind === active
         return (
           <button
@@ -173,7 +161,7 @@ function KindTable({
   const template = gridTemplate(visibleSpecs)
 
   // Only kinds that report a status reason get the filter — pods, in practice.
-  const statusSpec = specs.find((spec) => spec.kind === 'status')
+  const statusSpec = specs.find((spec) => spec.role === 'status')
 
   const statusOptions = useMemo(() => {
     if (!statusSpec) return []
@@ -220,16 +208,10 @@ function KindTable({
   const toggleSort = (id: string) =>
     setSort((prev) => (prev?.id !== id ? { id, desc: false } : prev.desc ? null : { id, desc: true }))
 
-  const toggleColumn = (id: string) =>
-    setHidden((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
+  const toggleColumn = (id: string) => setHidden((prev) => toggleInSet(prev, id))
 
   const prefix = useMemo(() => sharedPrefix(rows.map((r) => r.name ?? '')), [rows])
-  const healthy = group.nodes.filter((n) => !isUnhealthy(n)).length
+  const healthy = group.nodes.filter((n) => !isUnhealthy(n.health)).length
 
   return (
     <>
@@ -276,7 +258,7 @@ function KindTable({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             {specs
-              .filter((spec) => spec.kind !== 'name')
+              .filter((spec) => spec.role !== 'name')
               .map((spec) => (
                 <DropdownMenuItem
                   key={spec.id}
@@ -372,14 +354,11 @@ function ResourceRow({
   prefix: string
   onInspect: (node: ResourceNode) => void
 }) {
-  const [copied, setCopied] = useState(false)
+  const { copied, copy } = useCopy()
 
-  const copy = (event: React.MouseEvent) => {
+  const onCopy = (event: React.MouseEvent) => {
     event.stopPropagation()
-    void navigator.clipboard.writeText(node.name ?? '').then(() => {
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1200)
-    })
+    copy(node.name ?? '')
   }
 
   return (
@@ -400,7 +379,7 @@ function ResourceRow({
       style={{ gridTemplateColumns: template }}
     >
       {specs.map((spec) => {
-        if (spec.kind === 'name') {
+        if (spec.role === 'name') {
           const name = node.name ?? ''
           const dimmed = prefix && name.startsWith(prefix)
           return (
@@ -412,7 +391,7 @@ function ResourceRow({
                 </span>
                 <button
                   type="button"
-                  onClick={copy}
+                  onClick={onCopy}
                   aria-label={`Copy ${name}`}
                   className="shrink-0 text-ui-t4 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
                 >
@@ -431,7 +410,7 @@ function ResourceRow({
           )
         }
 
-        if (spec.kind === 'health') {
+        if (spec.role === 'health') {
           const status = node.health?.status
           return (
             <div
@@ -453,7 +432,7 @@ function ResourceRow({
           )
         }
 
-        if (spec.kind === 'age') {
+        if (spec.role === 'age') {
           return (
             <div
               key={spec.id}
@@ -465,7 +444,7 @@ function ResourceRow({
           )
         }
 
-        if (spec.kind === 'restarts') {
+        if (spec.role === 'restarts') {
           const raw = rawInfo(node, spec.info)
           const count = Number(raw ?? 0)
           const tier = restartTier(Number.isFinite(count) ? count : 0)

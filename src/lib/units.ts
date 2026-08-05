@@ -54,13 +54,18 @@ function trimZeros(value: string): string {
   return value.replace(/\.0$/, '')
 }
 
+/** Whole seconds since `iso`; undefined when absent or unparseable. */
+export function ageSeconds(iso?: string): number | undefined {
+  if (!iso) return undefined
+  const then = new Date(iso).getTime()
+  if (Number.isNaN(then)) return undefined
+  return Math.round((Date.now() - then) / 1000)
+}
+
 /** Compact relative age: `now`, `4m`, `3h`, `18d`. Spec §3.5. */
 export function compactAge(iso?: string): string {
-  if (!iso) return '—'
-  const then = new Date(iso).getTime()
-  if (Number.isNaN(then)) return '—'
-
-  const seconds = Math.round((Date.now() - then) / 1000)
+  const seconds = ageSeconds(iso)
+  if (seconds === undefined) return '—'
   if (seconds < 45) return 'now'
   if (seconds < 3600) return `${Math.floor(seconds / 60)}m`
 

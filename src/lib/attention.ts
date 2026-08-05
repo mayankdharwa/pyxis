@@ -1,4 +1,6 @@
 import type { Application } from '@/api/types'
+import { lastDeploy } from './deploy'
+import { isUnhealthy } from './health'
 import { compactAge } from './units'
 
 /** Loudest first — drives sidebar order and which banner variant wins. */
@@ -25,10 +27,7 @@ const TONE: Record<Severity, Tone> = {
 }
 
 function lastDeployedAt(app: Application): string | undefined {
-  const history = app.status?.history
-  if (!history?.length) return undefined
-  return history.reduce((best, h) => ((h.id ?? 0) >= (best.id ?? 0) ? h : best), history[0])
-    .deployedAt
+  return lastDeploy(app)?.deployedAt
 }
 
 /**
@@ -40,7 +39,7 @@ function podTrouble(app: Application): string | undefined {
   const pods = app.status?.resources?.filter((r) => r.kind === 'Pod')
   if (!pods?.length) return undefined
 
-  const unhealthy = pods.filter((p) => p.health?.status && p.health.status !== 'Healthy').length
+  const unhealthy = pods.filter((p) => isUnhealthy(p.health)).length
   if (unhealthy === 0) return undefined
   return `${unhealthy} of ${pods.length} pods unhealthy`
 }

@@ -1,4 +1,5 @@
 import type { Application } from '@/api/types'
+import { readStringSet, writeStringSet } from './storage'
 
 export interface AppGroup {
   key: string
@@ -34,14 +35,9 @@ export function groupByPrefix(apps: Application[]): AppGroup[] {
 const STORAGE_KEY = 'argo-lite-collapsed-groups'
 
 export function readCollapsed(): Set<string> {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    return new Set(raw ? (JSON.parse(raw) as string[]) : [])
-  } catch {
-    return new Set()
-  }
+  return readStringSet(STORAGE_KEY)
 }
 
 export function writeCollapsed(collapsed: Set<string>): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify([...collapsed]))
+  writeStringSet(STORAGE_KEY, collapsed)
 }

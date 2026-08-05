@@ -1,3 +1,5 @@
+import { ageSeconds } from './units'
+
 export function shortSha(revision?: string): string {
   if (!revision) return '—'
   // Helm chart versions and tags are not SHAs; leave them intact.
@@ -5,11 +7,8 @@ export function shortSha(revision?: string): string {
 }
 
 export function relativeTime(iso?: string): string {
-  if (!iso) return '—'
-  const then = new Date(iso).getTime()
-  if (Number.isNaN(then)) return '—'
-
-  const seconds = Math.round((Date.now() - then) / 1000)
+  const seconds = ageSeconds(iso)
+  if (seconds === undefined) return '—'
   if (seconds < 0) return 'just now'
   if (seconds < 60) return `${seconds}s ago`
 
@@ -46,10 +45,16 @@ export function repoLabel(repoURL?: string): string {
     .join('/')
 }
 
+/** `git@host:org/repo.git` → `https://host/org/repo`; undefined when no https form exists. */
+function httpBase(repoURL: string): string | undefined {
+  const base = repoURL.replace(/^git@([^:]+):/, 'https://$1/').replace(/\.git$/, '')
+  return base.startsWith('http') ? base : undefined
+}
+
 export function commitUrl(repoURL?: string, revision?: string): string | undefined {
   if (!repoURL || !revision || !/^[0-9a-f]{7,40}$/i.test(revision)) return undefined
-  const base = repoURL.replace(/^git@([^:]+):/, 'https://$1/').replace(/\.git$/, '')
-  if (!base.startsWith('http')) return undefined
+  const base = httpBase(repoURL)
+  if (!base) return undefined
   if (base.includes('bitbucket')) return `${base}/commits/${revision}`
   return `${base}/commit/${revision}`
 }
@@ -82,8 +87,8 @@ export function pathHistoryUrl(
   path?: string,
 ): string | undefined {
   if (!repoURL || !branch || !path || path === '.') return undefined
-  const base = repoURL.replace(/^git@([^:]+):/, 'https://$1/').replace(/\.git$/, '')
-  if (!base.startsWith('http') || !base.includes('github')) return undefined
+  const base = httpBase(repoURL)
+  if (!base || !base.includes('github')) return undefined
   return `${base}/commits/${branch}/${path.replace(/^\/+/, '')}`
 }
 
@@ -98,16 +103,9 @@ export function compareUrl(
   to?: string,
 ): string | undefined {
   if (!repoURL || !from || !to || from === to) return undefined
-  const base = repoURL.replace(/^git@([^:]+):/, 'https://$1/').replace(/\.git$/, '')
-  if (!base.startsWith('http') || !base.includes('github')) return undefined
+  const base = httpBase(repoURL)
+  if (!base || !base.includes('github')) return undefined
   return `${base}/compare/${from}...${to}`
-}
-
-/** Strips a registry/path prefix so image tags stay readable in tables. */
-export function shortImage(image: string): string {
-  const [path, tag] = image.split(':')
-  const name = path.split('/').pop() ?? path
-  return tag ? `${name}:${tag}` : name
 }
 
 export function pluralize(n: number, word: string): string {
