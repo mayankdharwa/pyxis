@@ -104,16 +104,21 @@ export function ResourcePanel({
 /** `gap-0.5`, in px — the fit maths has to add the gaps back by hand. */
 const TAB_GAP = 2
 
+/**
+ * The Columns button's treatment, since this is a control rather than a tab. Shared with
+ * the measured twin, so any width it carries is one the fit accounts for.
+ */
 const OVERFLOW_TRIGGER_CLASS =
-  'flex shrink-0 items-center gap-1 border-b-2 border-b-transparent px-3 py-2 text-[13px] text-ui-t3-dim hover:text-ui-text'
+  'ml-auto flex min-w-[124px] shrink-0 items-center justify-between gap-1.5 rounded-md border border-ui-btn-border px-3 py-1 text-[11.5px] text-ui-t3-dim hover:bg-ui-hover'
 
 /**
  * Tabs that fit, then an overflow menu for the rest. Widths are measured rather than
  * counted: kind labels range from `Pods` to `MutatingWebhookConfigurations`, so any fixed
  * number of tabs is either short of the space available or still past the panel edge.
  *
- * The trigger holds one x position. Everything that could otherwise slide it — a bold
- * selected tab, a kind promoted out of the menu — is paid for up front by the slot.
+ * The trigger is pinned right and never moves from there. Everything that could otherwise
+ * shift it is paid for before it renders: tabs are measured in their wider selected state,
+ * and the slot holds room for whichever kind the menu promotes.
  */
 function TabStrip({
   groups,
@@ -198,10 +203,10 @@ function TabStrip({
 
         {overflow.length > 0 && (
           <>
-            {/* Held open whether or not anything occupies it. A slot that collapsed when
-                empty would put the trigger somewhere different on every tab change, and
-                the selected kind needs somewhere to sit besides the menu — buried there
-                it would leave nothing underlined above the table it fills. */}
+            {/* Space claimed before the tabs are fitted, so what the selected kind needs is
+                never space the right-pinned trigger has to give back. It has to sit out here
+                somewhere: left in the menu it would leave nothing underlined above the
+                table it fills. */}
             <div className="shrink-0" style={{ width: fit.reserve }}>
               {promoted && <Tab group={promoted} active onSelect={onSelect} />}
             </div>
@@ -216,14 +221,14 @@ function TabStrip({
                 More
                 <ChevronDown className="size-3" />
               </DropdownMenuTrigger>
-              {/* w-auto undoes the shared content's trigger-width sizing, which clipped
-                  every label longer than the word "More". */}
               <DropdownMenuContent
                 align="end"
                 // Radix hands focus back to the trigger on close, which Chrome then treats
                 // as keyboard focus and rings — after a click on a menu item, which reads
                 // as the tab strip having sprouted a border.
                 onCloseAutoFocus={(event) => event.preventDefault()}
+                // w-auto undoes the shared content's trigger-width sizing, which clipped
+                // every label longer than the word "More".
                 className="w-auto min-w-max"
               >
                 {overflow.map((group) => (
