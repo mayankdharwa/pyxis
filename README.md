@@ -37,7 +37,7 @@ Endpoints used, all read-only:
 | Application list | `GET /applications` |
 | Selected application | `GET /applications/{name}` |
 | Live resources | `GET /applications/{name}/resource-tree` |
-| Resource manifest (YAML modal, pod container names) | `GET /applications/{name}/resource` |
+| Resource manifest (inspector, pod container names) | `GET /applications/{name}/resource` |
 | Pod logs | `GET /applications/{name}/pods/{pod}/logs` |
 | Cluster names | `GET /clusters` |
 | Signed-in user | `GET /session/userinfo` |
@@ -46,71 +46,56 @@ Endpoints used, all read-only:
 still gets a working app list, and the cluster dropdown falls back to the raw
 `spec.destination` values.
 
-## Drift is `sync.status`, never a SHA comparison
+## What the sync state means
 
-This is the one thing to understand before touching `attention.ts` or
-`AttentionBanner.tsx`, because getting it wrong is silent and looks plausible.
+Sync state is ArgoCD's own verdict (`status.sync.status`): it renders the manifests for
+this application's own path and diffs them against what is actually live. `Synced` means
+they match; `OutOfSync` means either the live resources have drifted, or the chart has
+commits that were never rolled out. The banner says which.
 
-The two revisions on an Application mean different things:
+The header shows two revisions, and they mean different things:
 
-- `status.sync.revision` — the revision ArgoCD last **compared against**: the resolved
-  SHA of `targetRevision`, i.e. **repository HEAD**.
-- highest-`id` entry in `status.history` — the revision actually **rolled out**.
-
-A chart repo that holds many applications on one branch has a *shared* HEAD. Deploying
-any single app moves it, and every other app in that repo immediately has
-`sync.revision != history[].revision` while nothing about those apps changed. Treating
-that inequality as drift lights up the whole fleet — this is the common case, not an
-edge case, and it is why the comparison is not used.
-
-ArgoCD already answers this correctly. It renders the manifests for **this app's own
-path** and diffs them against live state; `status.sync.status` is that verdict. An
-unrelated app's commit leaves it `Synced`. So drift is exactly
-`status.sync.status === 'OutOfSync'`, and the SHAs are never compared to decide it.
-
-The SHAs are still used, but only to pick wording once the app *is* OutOfSync:
-
-| Condition | Reads as |
+| Slot | Meaning |
 | --- | --- |
-| `OutOfSync`, revisions differ | `this chart has undeployed changes on master` |
-| `OutOfSync`, revisions equal | `live resources differ from the deployed chart` |
+| `DEPLOYED` | the image tag actually running |
+| `CHART` | the chart commit last rolled out, linked to the repo at that commit |
 
-Three consequences of the shared repo, all deliberate:
+You will not see `1 commit behind master`: ArgoCD reports the two revisions but never the
+distance between them, and counting commits needs git.
 
-- **No commit author in the banner.** HEAD's author usually changed a *different* app,
-  so attributing them to this app's drift is misleading. The
-  `revisions/{rev}/metadata` call was removed for this reason.
-- **The banner links to path-scoped history** (`/commits/<branch>/<path>`), not a
-  repo-wide compare, so it lists only commits touching this chart. See
-  `pathHistoryUrl` in `src/lib/format.ts`.
-- **The service's own commit is shown but not linked.** See below.
+Sync state is deliberately read from ArgoCD rather than inferred by comparing those two
+revisions — a chart repo holding many applications on one branch has a *shared* HEAD, so
+deploying any one app would otherwise show drift on all the others. If you are changing
+this, read the note on `AttentionBanner` in `src/components/AttentionBanner.tsx` first.
 
-## Why the service commit is not a link
+### Why the deployed hash is not a link
 
-The header shows two different revisions, and only one of them is linkable:
+The `CHART` revision links to the chart repo; the `DEPLOYED` image tag does not. ArgoCD
+knows the chart repo and a list of image references, but never which repository *built* an
+image — and the image name does not identify one, since a multi-module repo publishes
+several differently-named images. A URL guessed from the image name cannot detect its own
+failure, and a link that 404s is worse than plain text, so the tag renders as text with
+the full image reference in `title`.
 
-| Slot | Value | Linked to |
-| --- | --- | --- |
-| `DEPLOYED` | the image tag, e.g. `3524eda7` | nothing |
-| `CHART` | `status.history[].revision` | `spec.source.repoURL` at that commit |
+## URLs
 
-ArgoCD knows the chart repo and a list of image references. It never learns which
-repository built an image, and the image name does not identify one — a multi-module repo
-publishes several differently-named images, so `<name>-worker` may come from a repo called
-something else. Any URL derived from the image name is a guess that cannot detect its own
-failure, and a link that 404s is worse than plain text.
+Every view has a URL, so any screen can be linked or bookmarked:
 
-To make it linkable, the mapping has to come from data rather than a convention. In
-preference order:
+```
+/                                                    nothing selected
+/apps/<app>                                          app selected, first tab
+/apps/<app>/<kind>                                   a specific resource tab
+/apps/<app>/<kind>?res=<namespace>/<name>            inspector open on that resource
+/apps/<app>/<kind>?res=<namespace>/<name>&tab=logs   …on its Logs tab
+```
 
-1. **An annotation on the Application** carrying the repo, e.g.
-   `argo-lite.dev/source-repo: https://github.com/org/repo`. Set it in your base chart
-   and every service gets it for free. Read it, fall back to plain text when absent.
-2. **The OCI `org.opencontainers.image.source` label** on the image — correct by
-   construction, but needs registry credentials the UI does not have.
-3. **An explicit image → repo map** in this repo. Accurate, but hand-maintained.
+`<kind>` is the lowercased Kubernetes kind — `pod`, `networkpolicy`,
+`horizontalpodautoscaler`. Filters, search and the cluster dropdown are deliberately not
+in the URL: they are per-person view state, not a destination.
 
-None is implemented; the tag renders as text, with the full image reference in `title`.
+**Deploying:** these are real paths, so a static host must fall back to `index.html` for
+unmatched routes, or `/apps/foo/pod` will 404 on reload. `vite dev` and `vite preview`
+already do this.
 
 ## Layout
 
@@ -119,87 +104,69 @@ None is implemented; the tag renders as text, with the full image reference in `
 │ Argo Lite   ▾  │ ally-worker-prod  ● Healthy · Synced 26d  │  sticky
 │ Search     / ✕ │ default/charts · auto-sync · ns …         │
 │ All Attn Healthy├──────────────────────────────────────────┤
-│ ▾ ALLY       3 │ ▎drift / failed / degraded / syncing      │  T1, only when wrong
+│ ▾ ALLY       3 │ ▎drift / failed / degraded / syncing      │  only when wrong
 │  · ally-…-uat  │──────────────────────────────────────────│
 │ ▾ ARC        8 │ Deployed 51f6a74 26d ago  Last op Succeed │
 │  ▎arc-runner-… ├───────────────────────────────────────────┤
 │    Degraded ·… │ Pods 3 │ Deployments 1 │ …    filter  cols│
 │  · arc-…       │ Name  Health Status Node Ready CPU Mem … │
 └────────────────┴───────────────────────────────────────────┘
-                   row click → YAML modal · pods also get Logs
+                   row click → inspector (Config, plus Logs for pods)
 ```
 
-### Emphasis budget
-
-The screen is built around one rule from the design spec: most of it stays quiet so the
-two or three wrong things are loud. Four tiers, and every element sits in exactly one —
-**T1** anomaly (the banner and attention rows), **T2** identity (app name, active tab,
-selection), **T3** state (health, counts, cell values), **T4** provenance (labels,
-timestamps, node ids, units).
-
-Consequences worth knowing before editing:
-
-- **Healthy states get no colour fill** — a 5–6px dot plus grey text. Green is reserved
-  for the dot. If you add a green pill you have spent the emphasis budget on "nothing is
-  wrong".
-- **At most one saturated region per viewport.** The banner is it, and it renders only
-  when something is actually wrong — there is deliberately no "all good" banner.
-- **Weight caps at 500.** Hierarchy comes from size, colour and space, not bold.
+The screen stays deliberately quiet so the two or three things that are wrong are the loud
+ones. Healthy states get a small dot and grey text rather than a colour fill, and the
+coloured banner appears only when something is actually wrong — there is no "all good"
+banner.
 
 ### Sidebar
 
-Every app stays in its own group — grouped by the first segment of the app name,
-collapsible, with collapse state persisted in `localStorage`. Apps needing attention are
-**not** lifted into a pinned section; they keep their place and are marked in situ with
-an amber (or red, or accent) left edge, wash, and a reason line. The `Attention` chip is
-what isolates them, and it filters *before* grouping. See `src/lib/attention.ts`.
+Apps are grouped by the first segment of their name, and groups collapse. Starred apps are
+pinned to a Favorites group at the top. Collapse state, favorites and theme all persist in
+`localStorage`.
+
+Apps needing attention are **not** lifted out of their group — they keep their place and
+are marked where they sit, with a coloured left edge and a reason line. The `Attention`
+chip is what isolates them. A suspended app counts as quiet, not as needing attention.
 
 Keyboard: `/` focuses search, `j`/`k` and arrows move selection, `Esc` leaves the search
-field. `navigable` is rebuilt from the rendered groups, so `j`/`k` walk exactly what is
-on screen and skip collapsed groups.
+field.
 
 ### Resource table
 
 Tabs are **derived from the resource tree**, not hardcoded — whatever kinds an app has
-become tabs, ordered developer-first. A tab's count turns amber with a dot when that
-kind contains a non-healthy child, so you can tell which tab to open before clicking.
+become tabs, ordered developer-first. A tab's count turns amber with a dot when that kind
+contains a non-healthy child, so you can tell which tab to open before clicking.
 
-Rows are CSS grid, not `<table>`, so the header shares column tracks with the body.
-Pods get the fixed column set from the spec; every other kind falls back to whatever
-`info` pairs ArgoCD attaches. Columns sort (asc → desc → off), filter, and hide.
-See `src/lib/columns.ts`.
+Columns sort (asc → desc → off), filter by text, and hide; pods additionally filter by
+status. Pods get a fixed column set; every other kind falls back to whatever `info` pairs
+ArgoCD attaches.
 
 Machine values are never rendered raw — `cpu 2000` becomes `2 vCPU`, `memory
-3221225472000` becomes `3 GiB`, both keeping the raw value in `title`. ArgoCD reports
-these as Kubernetes `MilliValue()`, i.e. thousandths, which is why `src/lib/units.ts`
-divides by 1000.
+3221225472000` becomes `3 GiB`, both keeping the raw value in `title`.
 
-### Row interactions
+### Inspector
 
-Clicking **any** row — every kind, not just pods — opens a modal with that resource's
-live manifest as YAML, fetched from `/applications/{app}/resource` and serialised with
-`yaml` at `lineWidth: 0` so nothing is folded. The modal scrolls horizontally rather
-than wrapping, because wrapped YAML loses the indentation that carries its meaning.
+Clicking any row — every kind, not just pods — opens a side panel for that resource. Every
+kind gets a **Config** tab holding the live manifest as YAML; pods also get **Logs** (last
+500 lines, polled, with a container picker for multi-container pods). Config scrolls
+horizontally rather than wrapping, because wrapped YAML loses the indentation that carries
+its meaning.
 
 `metadata.managedFields` is stripped — server-side-apply bookkeeping, routinely longer
 than the spec it describes. The header says `managedFields hidden` so the omission is
 never silent. Everything else is shown exactly as ArgoCD returns it.
 
-Pods additionally carry a **Logs** button in the name cell, which stops propagation and
-opens the log drawer instead (last 500 lines, polled, with a container picker for
-multi-container pods). It is always visible rather than hover-only: the row click is
-already spent on YAML, so logs need an affordance you can see.
-
 ## Theming
 
-Light and dark both ship. One semantic set of `--ui-*` variables is declared in
-`src/index.css` and re-pointed under `:root[data-theme='light']`; no component branches
-on mode or names a hex. Those variables are exposed to Tailwind via `@theme inline`, so
-components write `bg-ui-panel` / `text-ui-t3` / `border-ui-hairline`.
+Light and dark both ship, resolved as `localStorage ?? prefers-color-scheme` and applied
+by an inline script in `index.html` before first paint to avoid a flash.
 
-Mode resolves as `localStorage ?? prefers-color-scheme`, and is applied by an inline
-script in `index.html` before first paint to avoid a flash. That script and
-`src/lib/theme.ts` set the same two attributes and must stay in step:
+One semantic set of `--ui-*` variables is declared in `src/index.css` and re-pointed under
+`:root[data-theme='light']`; no component branches on mode or names a hex. Those variables
+reach Tailwind via `@theme inline`, so components write `bg-ui-panel` / `text-ui-t3` /
+`border-ui-hairline`. Two attributes must stay in step, and both the inline script and
+`src/lib/theme.ts` set them:
 
 - `data-theme="dark|light"` drives the `--ui-*` layer.
 - the `dark` class drives the shadcn tokens the Sheet and Select still read.
@@ -207,23 +174,20 @@ script in `index.html` before first paint to avoid a flash. That script and
 ## Stack
 
 React 19 · TypeScript · Vite 8 · Tailwind CSS v4 · shadcn/ui (Radix) · TanStack Query ·
-`yaml` · Inter
+React Router · `yaml` · Inter
 
-shadcn components are copied into `src/components/ui/` and are ours to edit; only the
-five actually used are kept. Add more with `npx shadcn@latest add <name>`.
-
-Sorting, filtering and column visibility are ~20 lines of plain React in
-`ResourcePanel`. TanStack Table was tried and removed: cells render into a custom CSS
-grid, so none of its rendering or row-model machinery was being used.
+shadcn components are copied into `src/components/ui/` and are ours to edit; only the ones
+actually used are kept. Add more with `npx shadcn@latest add <name>`.
 
 ## Layout of the source
 
 ```
 src/api/        types.ts (ArgoCD wire shapes), client.ts (fetch), queries.ts (TanStack Query)
 src/lib/        attention.ts (severity + reason lines), columns.ts (per-kind columns),
-                units.ts (cpu/memory/age), groups.ts (sidebar grouping), theme.ts,
-                resources.ts (tree → tabs), clusters.ts, format.ts, utils.ts (cn)
-src/components/ Sidebar, AppHeader, AttentionBanner, ResourcePanel, LogsSheet
+                units.ts (cpu/memory/age), groups.ts (sidebar grouping), favorites.ts,
+                resources.ts (tree → tabs + URL slugs), clusters.ts, theme.ts,
+                format.ts, utils.ts (cn)
+src/components/ Sidebar, AppHeader, AttentionBanner, ResourcePanel, ResourceSheet
 ```
 
 ## Scripts
@@ -237,30 +201,7 @@ npm run lint     # oxlint
 ## Not done yet
 
 - Read-only by design: no sync, rollback, restart, or delete anywhere.
-- No routing, so the selected app is not linkable and resets on reload.
 - Logs are a polled tail, not a live `follow` stream.
-- The YAML modal is read-only; no editing or applying.
-
-### Where the UI stops short of the spec, and why
-
-Four values the spec asks for do not exist in the ArgoCD API. Each is rendered as the
-nearest true fact rather than invented:
-
-| Spec | Rendered instead |
-| --- | --- |
-| `1 commit behind master` | `Out of sync — this chart has undeployed changes on master`. ArgoCD reports the two SHAs, never the distance; counting needs git. |
-| `OutOfSync · drifted 3d ago` | `OutOfSync · deployed 3d ago`. There is no "drift started" timestamp. |
-| `2 of 6 pods CrashLoopBackOff` | `2 of 6 pods unhealthy`, counted from `status.resources`. Container reasons would cost one request per app. |
-| commit author / build id in the banner | Nothing — see the shared-repo note above. |
-
-Two interpretations, both cheap to change:
-
-- The spec says group the sidebar "by project", but all apps here are in project
-  `default` — one group of 78. Its own examples (`arc`, `atrp`) are name prefixes, so
-  grouping uses the first name segment (`src/lib/groups.ts`).
-- `j`/`k` move selection directly, which loads the app, rather than moving a separate
-  cursor that `Enter` then confirms. In a two-pane layout the cursor and the selection
-  would otherwise disagree.
-
-`Suspended` apps count as quiet, not as needing attention — a suspended CronJob is not
-an anomaly.
+- The manifest view is read-only; no editing or applying.
+- Pod trouble is counted from `status.resources` (`2 of 6 pods unhealthy`) rather than
+  named per container, which would cost one request per app.
