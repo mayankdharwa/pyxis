@@ -1,5 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Check, ChevronsUpDown, Copy, RotateCw } from 'lucide-react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  ChevronDown,
+  ChevronsUpDown,
+  Copy,
+  RotateCw,
+} from 'lucide-react'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -66,9 +74,11 @@ export function ResourcePanel({
 
   return (
     <div className="mt-4.5 overflow-hidden rounded-lg border border-ui-hairline bg-ui-panel">
+      {/* Outside the scroller: inside it the strip inherited the table's 1140px floor and
+          ran off the panel instead of collapsing into its own overflow menu. */}
+      <TabStrip groups={groups} active={active?.kind} onSelect={onKindChange} />
       <div className="scroll-themed overflow-x-auto">
         <div className="min-w-[1140px]">
-          <TabStrip groups={groups} active={active?.kind} onSelect={onKindChange} />
           {error ? (
             <ErrorState message={error.message} onRetry={onRetry} />
           ) : loading && !tree ? (
@@ -91,6 +101,20 @@ export function ResourcePanel({
   )
 }
 
+/** `gap-0.5`, in px — the fit maths has to add the gaps back by hand. */
+const TAB_GAP = 2
+
+const OVERFLOW_TRIGGER_CLASS =
+  'flex shrink-0 items-center gap-1 border-b-2 border-b-transparent px-3 py-2 text-[13px] text-ui-t3-dim hover:text-ui-text'
+
+/**
+ * Tabs that fit, then an overflow menu for the rest. Widths are measured rather than
+ * counted: kind labels range from `Pods` to `MutatingWebhookConfigurations`, so any fixed
+ * number of tabs is either short of the space available or still past the panel edge.
+ *
+ * The trigger holds one x position. Everything that could otherwise slide it — a bold
+ * selected tab, a kind promoted out of the menu — is paid for up front by the slot.
+ */
 function TabStrip({
   groups,
   active,
@@ -100,47 +124,188 @@ function TabStrip({
   active?: string
   onSelect: (kind: string) => void
 }) {
+  const stripRef = useRef<HTMLDivElement>(null)
+  const measureRef = useRef<HTMLDivElement>(null)
+  const [fit, setFit] = useState({ lead: groups.length, reserve: 0 })
+
+  useLayoutEffect(() => {
+    const strip = stripRef.current
+    const row = measureRef.current
+    if (!strip || !row) return
+
+    const measure = () => {
+      const widths = [...row.children].map((child) => child.getBoundingClientRect().width)
+      const trigger = widths.pop() ?? 0
+      const available = strip.clientWidth
+      const span = (list: number[]) => list.reduce((sum, w) => sum + w + TAB_GAP, -TAB_GAP)
+
+      if (span(widths) <= available) {
+        setFit({ lead: widths.length, reserve: 0 })
+        return
+      }
+
+      const fitting = (room: number) => {
+        let count = 0
+        while (count < widths.length && span(widths.slice(0, count + 1)) <= room) count++
+        return count
+      }
+
+      // The slot has to hold whichever kind the menu selects, so it is sized to the widest
+      // of them. Reserving that space pushes more kinds into the menu, which can widen the
+      // slot again — the reserve only ever grows, so the passes settle.
+      const room = available - trigger - TAB_GAP
+      let lead = fitting(room)
+      let reserve = 0
+      for (let pass = 0; pass < widths.length; pass++) {
+        const widest = Math.max(0, ...widths.slice(lead))
+        if (widest === reserve) break
+        reserve = widest
+        lead = fitting(room - reserve - TAB_GAP)
+      }
+      setFit({ lead, reserve })
+    }
+
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(strip)
+    // The twin's width is content-driven, so observing it re-fits when the labels change
+    // width under us — which is what a late webfont swap does, resizing nothing else.
+    observer.observe(row)
+    return () => observer.disconnect()
+  }, [groups])
+
   if (groups.length === 0) {
     return <div className="h-[42px] border-b border-ui-hairline" />
   }
 
+  const overflow = groups.slice(fit.lead)
+  const promoted = overflow.find((g) => g.kind === active)
+
   return (
-    <div className="flex items-center gap-0.5 border-b border-ui-hairline px-3.5 pt-2.5">
-      {groups.map((group) => {
-        const troubled = group.nodes.filter((n) => isUnhealthy(n.health)).length
-        const isActive = group.kind === active
-        return (
-          <button
+    <div className="relative border-b border-ui-hairline px-3.5 pt-2.5">
+      {/* No overflow-hidden: the fit already keeps the row inside the strip, and clipping
+          here cropped the global focus ring to two stray vertical bars — the tabs fill the
+          row's full height, so a ring drawn 2px outside them has nowhere to go. */}
+      <div ref={stripRef} className="flex items-center gap-0.5">
+        {groups.slice(0, fit.lead).map((group) => (
+          <Tab
             key={group.kind}
-            type="button"
-            onClick={() => onSelect(group.kind)}
-            aria-current={isActive}
-            className={cn(
-              'flex items-center gap-1.5 border-b-2 px-3 py-2 text-[13px] transition-colors',
-              isActive
-                ? 'border-b-ui-accent font-medium text-ui-text'
-                : 'border-b-transparent text-ui-t3-dim hover:text-ui-text',
-            )}
-          >
-            {group.label}
-            {/* An amber count is how the operator picks which tab to open (§3.4). */}
-            {troubled > 0 ? (
-              <span
-                className="flex items-center gap-1 text-[11px] text-ui-warn"
-                title={`${troubled} not healthy`}
+            group={group}
+            active={group.kind === active}
+            onSelect={onSelect}
+          />
+        ))}
+
+        {overflow.length > 0 && (
+          <>
+            {/* Held open whether or not anything occupies it. A slot that collapsed when
+                empty would put the trigger somewhere different on every tab change, and
+                the selected kind needs somewhere to sit besides the menu — buried there
+                it would leave nothing underlined above the table it fills. */}
+            <div className="shrink-0" style={{ width: fit.reserve }}>
+              {promoted && <Tab group={promoted} active onSelect={onSelect} />}
+            </div>
+
+            <DropdownMenu>
+              {/* Label kept constant: a count here would change the trigger's width, which
+                  is an input to the fit that decides the count. */}
+              <DropdownMenuTrigger
+                className={OVERFLOW_TRIGGER_CLASS}
+                aria-label="More resource kinds"
               >
-                <span className="size-1 rounded-full bg-ui-warn" />
-                {group.nodes.length}
-              </span>
-            ) : (
-              <span className={cn('text-[11px]', isActive ? 'text-ui-t3-dim' : 'text-ui-t4-dim')}>
-                {group.nodes.length}
-              </span>
-            )}
-          </button>
-        )
-      })}
+                More
+                <ChevronDown className="size-3" />
+              </DropdownMenuTrigger>
+              {/* w-auto undoes the shared content's trigger-width sizing, which clipped
+                  every label longer than the word "More". */}
+              <DropdownMenuContent
+                align="end"
+                // Radix hands focus back to the trigger on close, which Chrome then treats
+                // as keyboard focus and rings — after a click on a menu item, which reads
+                // as the tab strip having sprouted a border.
+                onCloseAutoFocus={(event) => event.preventDefault()}
+                className="w-auto min-w-max"
+              >
+                {overflow.map((group) => (
+                  <DropdownMenuItem
+                    key={group.kind}
+                    onSelect={() => onSelect(group.kind)}
+                    className={cn(
+                      'gap-6 py-1.5 text-[12.5px] whitespace-nowrap',
+                      group.kind === active ? 'text-ui-text' : 'text-ui-t3-dim',
+                    )}
+                  >
+                    {group.label}
+                    <span className="ml-auto text-[11px] text-ui-t4">{group.nodes.length}</span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>
+        )}
+      </div>
+
+      {/* Every tab at natural width, off-screen. The strip itself renders only what fits,
+          so the widths the fit needs cannot be read back from it. */}
+      <div
+        ref={measureRef}
+        inert
+        aria-hidden
+        className="pointer-events-none invisible absolute top-0 left-0 flex w-max items-center gap-0.5"
+      >
+        {groups.map((group) => (
+          // Measured bold, the state a selected tab renders in and the wider of the two.
+          // Measuring what is selected instead would refit the strip on every tab change.
+          <Tab key={group.kind} group={group} active onSelect={onSelect} />
+        ))}
+        <span className={OVERFLOW_TRIGGER_CLASS}>
+          More
+          <ChevronDown className="size-3" />
+        </span>
+      </div>
     </div>
+  )
+}
+
+function Tab({
+  group,
+  active,
+  onSelect,
+}: {
+  group: KindGroup
+  active: boolean
+  onSelect: (kind: string) => void
+}) {
+  const troubled = group.nodes.filter((n) => isUnhealthy(n.health)).length
+
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(group.kind)}
+      aria-current={active}
+      className={cn(
+        'flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-[13px] transition-colors',
+        active
+          ? 'border-b-ui-accent font-medium text-ui-text'
+          : 'border-b-transparent text-ui-t3-dim hover:text-ui-text',
+      )}
+    >
+      {group.label}
+      {/* An amber count is how the operator picks which tab to open (§3.4). */}
+      {troubled > 0 ? (
+        <span
+          className="flex items-center gap-1 text-[11px] text-ui-warn"
+          title={`${troubled} not healthy`}
+        >
+          <span className="size-1 rounded-full bg-ui-warn" />
+          {group.nodes.length}
+        </span>
+      ) : (
+        <span className={cn('text-[11px]', active ? 'text-ui-t3-dim' : 'text-ui-t4-dim')}>
+          {group.nodes.length}
+        </span>
+      )}
+    </button>
   )
 }
 
