@@ -138,12 +138,6 @@ export interface ClusterList {
   items: Cluster[] | null
 }
 
-export interface UserInfo {
-  loggedIn?: boolean
-  username?: string
-  groups?: string[]
-}
-
 /** Minimal Pod manifest fields — used to populate the container picker for logs. */
 export interface PodManifest {
   spec?: {

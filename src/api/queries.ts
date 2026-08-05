@@ -3,13 +3,13 @@ import { api } from './client'
 import type { ResourceRef } from './types'
 
 /** Live cluster state drifts constantly; refetch often enough to feel current. */
-const LIVE = 10_000
+const POLL_INTERVAL_MS = 10_000
 
 export function useApplications() {
   return useQuery({
     queryKey: ['applications'],
     queryFn: ({ signal }) => api.listApplications(signal),
-    refetchInterval: LIVE,
+    refetchInterval: POLL_INTERVAL_MS,
   })
 }
 
@@ -18,7 +18,7 @@ export function useApplication(name: string | undefined) {
     queryKey: ['application', name],
     queryFn: ({ signal }) => api.getApplication(name!, signal),
     enabled: Boolean(name),
-    refetchInterval: LIVE,
+    refetchInterval: POLL_INTERVAL_MS,
   })
 }
 
@@ -27,7 +27,7 @@ export function useResourceTree(name: string | undefined) {
     queryKey: ['resource-tree', name],
     queryFn: ({ signal }) => api.getResourceTree(name!, signal),
     enabled: Boolean(name),
-    refetchInterval: LIVE,
+    refetchInterval: POLL_INTERVAL_MS,
   })
 }
 
@@ -38,15 +38,6 @@ export function useClusters() {
     staleTime: 5 * 60_000,
     // A token without cluster RBAC still lists apps; the dropdown just falls back
     // to destination values, so a failure here must not surface as an error.
-    retry: false,
-  })
-}
-
-export function useUserInfo() {
-  return useQuery({
-    queryKey: ['userinfo'],
-    queryFn: ({ signal }) => api.userInfo(signal),
-    staleTime: Infinity,
     retry: false,
   })
 }
@@ -78,7 +69,7 @@ export function usePodLogs(
     queryKey: ['logs', app, pod?.namespace, pod?.name, container],
     queryFn: ({ signal }) => api.getPodLogs(app!, pod!, { container, tailLines: 500 }, signal),
     enabled: Boolean(app && pod?.name),
-    refetchInterval: LIVE,
+    refetchInterval: POLL_INTERVAL_MS,
     retry: false,
   })
 }

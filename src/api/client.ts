@@ -5,7 +5,6 @@ import type {
   PodManifest,
   ResourceRef,
   ResourceTree,
-  UserInfo,
 } from './types'
 
 export class ApiError extends Error {
@@ -62,8 +61,6 @@ export const api = {
 
   listClusters: (signal?: AbortSignal) =>
     get<ClusterList>('/clusters', signal).then((r) => r.items ?? []),
-
-  userInfo: (signal?: AbortSignal) => get<UserInfo>('/session/userinfo', signal),
 
   /**
    * Live manifest for one resource. ArgoCD returns it as a JSON string, so the
