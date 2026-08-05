@@ -1,5 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight, Search, Star, X } from 'lucide-react'
+import {
+  ChevronDown,
+  ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Search,
+  Star,
+  X,
+} from 'lucide-react'
 import {
   Select,
   SelectContent,
@@ -128,6 +136,25 @@ export function Sidebar({
     [listed, favorites],
   )
 
+  /** Keys of the headers currently on screen, in render order. */
+  const groupKeys = useMemo(
+    () => [
+      ...(favoriteApps.length > 0 ? [FAVORITES_KEY] : []),
+      ...groups.map((g) => g.key),
+    ],
+    [favoriteApps.length, groups],
+  )
+
+  const allCollapsed = groupKeys.length > 0 && groupKeys.every((key) => collapsed.has(key))
+
+  const toggleAll = () => {
+    // Expanding clears the whole set, not just the visible keys: otherwise clearing a
+    // search would resurface groups still collapsed from an earlier filter.
+    const next = allCollapsed ? new Set<string>() : new Set([...collapsed, ...groupKeys])
+    writeCollapsed(next)
+    setCollapsed(next)
+  }
+
   // Flat order of what is actually on screen, so j/k walks exactly what the eye sees.
   const navigable = useMemo(() => {
     const names: string[] = []
@@ -255,6 +282,23 @@ export function Sidebar({
               {chip.label} {chip.count}
             </button>
           ))}
+
+          {groupKeys.length > 0 && (
+            // Icon only: the sidebar is 296px and a labelled button would wrap the chips.
+            <button
+              type="button"
+              onClick={toggleAll}
+              title={allCollapsed ? 'Expand all groups' : 'Collapse all groups'}
+              aria-label={allCollapsed ? 'Expand all groups' : 'Collapse all groups'}
+              className="ml-auto rounded-md border border-ui-btn-border px-1.5 text-ui-t4 hover:bg-ui-hover hover:text-ui-t3"
+            >
+              {allCollapsed ? (
+                <ChevronsUpDown className="size-3.5" />
+              ) : (
+                <ChevronsDownUp className="size-3.5" />
+              )}
+            </button>
+          )}
         </div>
       </div>
 
