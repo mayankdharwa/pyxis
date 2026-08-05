@@ -89,20 +89,21 @@ export const api = {
     ) as Promise<PodManifest>,
 
   /**
-   * Pod logs arrive as newline-delimited JSON ({"result":{"content":…}}), not plain text,
-   * so the stream has to be parsed line by line even for a non-following read.
+   * Pod logs arrive as newline-delimited JSON ({"result":{"content":…}}) over a response
+   * body that `follow=true` keeps open, so lines are yielded as the server flushes them
+   * rather than read all at once.
    */
-  async getPodLogs(
+  async *streamPodLogs(
     app: string,
     pod: { namespace?: string; name?: string },
     opts: { container?: string; tailLines?: number } = {},
     signal?: AbortSignal,
-  ): Promise<string[]> {
+  ): AsyncGenerator<string> {
     const q = new URLSearchParams({
       podName: pod.name ?? '',
       namespace: pod.namespace ?? '',
       tailLines: String(opts.tailLines ?? 500),
-      follow: 'false',
+      follow: 'true',
     })
     if (opts.container) q.set('container', opts.container)
 
@@ -111,23 +112,35 @@ export const api = {
       { signal },
     )
     if (!res.ok) throw new ApiError(res.status, (await res.text()).slice(0, 400) || res.statusText)
+    if (!res.body) throw new ApiError(res.status, 'Streaming is not supported in this browser')
 
-    const raw = await res.text()
-    const lines: string[] = []
-    for (const line of raw.split('\n')) {
-      if (!line.trim()) continue
-      try {
-        const parsed = JSON.parse(line) as {
-          result?: { content?: string }
-          error?: { message?: string }
+    const reader = res.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+
+    try {
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) return
+        buffer += decoder.decode(value, { stream: true })
+        const parts = buffer.split('\n')
+        buffer = parts.pop() ?? ''
+
+        for (const part of parts) {
+          if (!part.trim()) continue
+          let parsed: { result?: { content?: string }; error?: { message?: string } }
+          try {
+            parsed = JSON.parse(part)
+          } catch {
+            // A malformed frame shouldn't kill an otherwise-live connection; skip it.
+            continue
+          }
+          if (parsed.error) throw new ApiError(res.status, parsed.error.message ?? 'log stream error')
+          if (parsed.result?.content !== undefined) yield parsed.result.content
         }
-        if (parsed.error) throw new ApiError(res.status, parsed.error.message ?? 'log stream error')
-        if (parsed.result?.content !== undefined) lines.push(parsed.result.content)
-      } catch (e) {
-        if (e instanceof ApiError) throw e
-        // A truncated trailing frame is normal; keep what parsed cleanly.
       }
+    } finally {
+      reader.cancel().catch(() => {})
     }
-    return lines
   },
 }

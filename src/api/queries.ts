@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api } from './client'
 import type { ResourceRef } from './types'
@@ -60,16 +61,59 @@ export function usePod(app: string | undefined, ref: { namespace?: string; name?
   })
 }
 
-export function usePodLogs(
+/** Cap on buffered lines — an idle-looking pod can still log fast enough to exhaust memory. */
+const MAX_LOG_LINES = 2000
+/** Delay before re-opening a stream the server closed on its own (pod restart, LB idle timeout). */
+const RECONNECT_DELAY_MS = 2_000
+
+/**
+ * Follows a pod's logs over a long-lived streamed response rather than polling. The initial
+ * connection pulls the usual tail; a reconnect (the server closing the stream is normal, not
+ * an error) asks for no backlog so lines already shown are not replayed.
+ */
+export function usePodLogsStream(
   app: string | undefined,
   pod: { namespace?: string; name?: string } | null,
   container: string | undefined,
 ) {
-  return useQuery({
-    queryKey: ['logs', app, pod?.namespace, pod?.name, container],
-    queryFn: ({ signal }) => api.getPodLogs(app!, pod!, { container, tailLines: 500 }, signal),
-    enabled: Boolean(app && pod?.name),
-    refetchInterval: POLL_INTERVAL_MS,
-    retry: false,
-  })
+  const [lines, setLines] = useState<string[] | undefined>(undefined)
+  const [error, setError] = useState<Error | null>(null)
+
+  useEffect(() => {
+    if (!app || !pod?.name) return
+    setLines(undefined)
+    setError(null)
+
+    const controller = new AbortController()
+    let cancelled = false
+
+    async function run() {
+      let tailLines = 500
+      while (!cancelled) {
+        try {
+          for await (const line of api.streamPodLogs(app!, pod!, { container, tailLines }, controller.signal)) {
+            setLines((prev) => {
+              const next = [...(prev ?? []), line]
+              return next.length > MAX_LOG_LINES ? next.slice(next.length - MAX_LOG_LINES) : next
+            })
+          }
+        } catch (e) {
+          if (cancelled) return
+          setError(e instanceof Error ? e : new Error(String(e)))
+          return
+        }
+        if (cancelled) return
+        tailLines = 0
+        await new Promise((resolve) => setTimeout(resolve, RECONNECT_DELAY_MS))
+      }
+    }
+
+    run()
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
+  }, [app, pod?.namespace, pod?.name, container])
+
+  return { lines, error }
 }

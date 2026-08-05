@@ -15,7 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { usePod, usePodLogs, useResourceManifest } from '@/api/queries'
+import { usePod, usePodLogsStream, useResourceManifest } from '@/api/queries'
 import { useCopy } from '@/lib/clipboard'
 import { cn } from '@/lib/utils'
 import type { ResourceNode } from '@/api/types'
@@ -150,13 +150,22 @@ function LogsTab({ app, pod }: { app: string; pod: ResourceNode }) {
   }, [pod.name])
 
   const selected = container ?? containers[0]
-  const { data: lines, error, isFetching } = usePodLogs(app, pod, selected)
+  const { lines, error } = usePodLogsStream(app, pod, selected)
 
-  // Follow the tail, but only while the reader is already there. Logs refetch every 10s,
-  // so scrolling down unconditionally would snatch the view back mid-read.
+  // Follow the tail, but only while the reader is already there. New lines stream in
+  // continuously, so scrolling down unconditionally would snatch the view back mid-read.
   const pinned = useRef(true)
+  // The scroll event our own scrollTop assignment below triggers fires asynchronously;
+  // with lines arriving continuously, another one can land before it does, growing
+  // scrollHeight past what we scrolled to and making onScroll think the reader scrolled
+  // up. Flagging it lets onScroll ignore that one event instead of unpinning forever.
+  const autoScrolling = useRef(false)
 
   const onScroll = () => {
+    if (autoScrolling.current) {
+      autoScrolling.current = false
+      return
+    }
     const el = paneRef.current
     if (!el) return
     // A few pixels of slack: a part-scrolled last line still counts as being at the end.
@@ -165,7 +174,10 @@ function LogsTab({ app, pod }: { app: string; pod: ResourceNode }) {
 
   useEffect(() => {
     const el = paneRef.current
-    if (el && pinned.current) el.scrollTop = el.scrollHeight
+    if (el && pinned.current) {
+      autoScrolling.current = true
+      el.scrollTop = el.scrollHeight
+    }
   }, [lines, paneRef])
 
   // A different stream starts pinned again, so switching container lands on its end
@@ -191,8 +203,9 @@ function LogsTab({ app, pod }: { app: string; pod: ResourceNode }) {
             </SelectContent>
           </Select>
         )}
-        <span className="ml-auto text-[11px] text-ui-t4-dim">
-          last 500 lines{isFetching ? ' · refreshing' : ''}
+        <span className="ml-auto flex items-center gap-1.5 text-[11px] text-ui-t4-dim">
+          {!error && lines !== undefined && <span className="size-1.5 rounded-full bg-ui-ok" />}
+          {error ? null : lines === undefined ? 'connecting…' : 'live'}
         </span>
       </div>
 
@@ -212,7 +225,7 @@ function LogsTab({ app, pod }: { app: string; pod: ResourceNode }) {
         ) : lines === undefined ? (
           <SkeletonLines />
         ) : lines.length === 0 ? (
-          <p className="p-4 text-[12.5px] text-ui-t4">No log output.</p>
+          <p className="p-4 text-[12.5px] text-ui-t4">No log output yet.</p>
         ) : (
           // overflow-wrap:anywhere so long unbroken JSON payloads wrap instead of
           // overflowing horizontally; whitespace-pre-wrap alone only breaks on spaces.
