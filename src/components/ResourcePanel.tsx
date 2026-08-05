@@ -7,6 +7,13 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
   cellMeasure,
   columnsFor,
   gridTemplate,
@@ -143,6 +150,9 @@ interface Sort {
   desc: boolean
 }
 
+/** Sentinel for the unfiltered case; Radix Select cannot hold an empty string value. */
+const ALL_STATUSES = '__all__'
+
 function KindTable({
   group,
   stale,
@@ -154,21 +164,41 @@ function KindTable({
 }) {
   const specs = useMemo(() => columnsFor(group.kind, group.nodes), [group.kind, group.nodes])
   const [filter, setFilter] = useState('')
+  const [status, setStatus] = useState(ALL_STATUSES)
   const [sort, setSort] = useState<Sort | null>(null)
   const [hidden, setHidden] = useState<Set<string>>(new Set())
 
   const visibleSpecs = specs.filter((spec) => !hidden.has(spec.id))
   const template = gridTemplate(visibleSpecs)
 
+  // Only kinds that report a status reason get the filter — pods, in practice.
+  const statusSpec = specs.find((spec) => spec.kind === 'status')
+
+  const statusOptions = useMemo(() => {
+    if (!statusSpec) return []
+    const counts = new Map<string, number>()
+    for (const node of group.nodes) {
+      const value = rawInfo(node, statusSpec.info)
+      if (value) counts.set(value, (counts.get(value) ?? 0) + 1)
+    }
+    // A selected status can vanish as pods churn. Keep it listed at zero rather than
+    // leaving Radix with a value that matches no item, which blanks the trigger.
+    if (status !== ALL_STATUSES && !counts.has(status)) counts.set(status, 0)
+    return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0]))
+  }, [group.nodes, statusSpec, status])
+
   const rows = useMemo(() => {
     const q = filter.trim().toLowerCase()
-    const matched = q
-      ? group.nodes.filter(
-          (node) =>
-            node.name?.toLowerCase().includes(q) ||
-            node.info?.some((pair) => pair.value?.toLowerCase().includes(q)),
-        )
-      : group.nodes
+    const matched = group.nodes.filter((node) => {
+      if (status !== ALL_STATUSES && statusSpec && rawInfo(node, statusSpec.info) !== status) {
+        return false
+      }
+      if (!q) return true
+      return Boolean(
+        node.name?.toLowerCase().includes(q) ||
+          node.info?.some((pair) => pair.value?.toLowerCase().includes(q)),
+      )
+    })
 
     if (!sort) return matched
     const spec = specs.find((s) => s.id === sort.id)
@@ -183,7 +213,7 @@ function KindTable({
           : String(av).localeCompare(String(bv))
       return sort.desc ? -cmp : cmp
     })
-  }, [group.nodes, filter, sort, specs])
+  }, [group.nodes, filter, status, statusSpec, sort, specs])
 
   // asc → desc → unsorted
   const toggleSort = (id: string) =>
@@ -203,6 +233,35 @@ function KindTable({
   return (
     <>
       <div className="flex items-center justify-end gap-2 px-3.5 py-2">
+        {statusSpec && statusOptions.length > 0 && (
+          <Select value={status} onValueChange={setStatus}>
+            <SelectTrigger
+              // size, not an h-* class: the base height is data-[size=default]:h-8, which
+              // a plain h-7 cannot override — different modifier chain, so tailwind-merge
+              // keeps both and the attribute selector wins.
+              size="sm"
+              aria-label="Filter by status"
+              className={cn(
+                'w-[170px] gap-1 rounded-md border-ui-input-border bg-ui-input-bg text-[12px]',
+                status === ALL_STATUSES ? 'text-ui-t3-dim' : 'text-ui-text',
+              )}
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_STATUSES}>
+                All statuses
+                <span className="ml-1 text-ui-t4">{group.nodes.length}</span>
+              </SelectItem>
+              {statusOptions.map(([value, count]) => (
+                <SelectItem key={value} value={value}>
+                  {value}
+                  <span className="ml-1 text-ui-t4">{count}</span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
         <input
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
@@ -262,9 +321,15 @@ function KindTable({
       {rows.length === 0 ? (
         <EmptyState
           label={
-            filter
-              ? `No ${group.label.toLowerCase()} match “${filter}”`
-              : `No ${group.label.toLowerCase()} for this application`
+            // Name the filter that emptied the table, so a zero-count status selection
+            // does not read as "this application has no pods".
+            status !== ALL_STATUSES && filter
+              ? `No ${group.label.toLowerCase()} are ${status} and match “${filter}”`
+              : status !== ALL_STATUSES
+                ? `No ${group.label.toLowerCase()} are ${status}`
+                : filter
+                  ? `No ${group.label.toLowerCase()} match “${filter}”`
+                  : `No ${group.label.toLowerCase()} for this application`
           }
         />
       ) : (

@@ -10,7 +10,12 @@ export interface ColumnSpec {
   info?: string[]
   numeric?: boolean
   mono?: boolean
-  kind?: 'cpu' | 'memory' | 'restarts' | 'age' | 'health' | 'name'
+  /**
+   * Marks columns needing special rendering, sorting or filtering. `status` renders
+   * like any other info column; the marker exists so the status filter can find it
+   * without matching on a header string.
+   */
+  kind?: 'cpu' | 'memory' | 'restarts' | 'age' | 'health' | 'name' | 'status'
 }
 
 /**
@@ -20,7 +25,13 @@ export interface ColumnSpec {
 const POD_COLUMNS: ColumnSpec[] = [
   { id: 'name', header: 'Name', track: 'minmax(280px,2.2fr)', kind: 'name' },
   { id: 'health', header: 'Health', track: '120px', kind: 'health' },
-  { id: 'status', header: 'Status', track: '120px', info: ['Status Reason', 'Status'] },
+  {
+    id: 'status',
+    header: 'Status',
+    track: '120px',
+    info: ['Status Reason', 'Status'],
+    kind: 'status',
+  },
   { id: 'node', header: 'Node', track: 'minmax(170px,1fr)', info: ['Node'], mono: true },
   { id: 'ready', header: 'Ready', track: '76px', info: ['Containers', 'Ready'], numeric: true },
   { id: 'cpu', header: 'CPU', track: '78px', info: ['Cpu', 'CPU'], numeric: true, kind: 'cpu' },
