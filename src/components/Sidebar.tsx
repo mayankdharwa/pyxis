@@ -4,6 +4,8 @@ import {
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
   Star,
   X,
@@ -20,6 +22,7 @@ import { readFavorites, writeFavorites } from '@/lib/favorites'
 import { groupByPrefix, readCollapsed, writeCollapsed } from '@/lib/groups'
 import { compactAge } from '@/lib/units'
 import { ALL_CLUSTERS } from '@/lib/clusters'
+import { readSidebarOpen, writeSidebarOpen } from '@/lib/sidebar'
 import { cn, toggleInSet } from '@/lib/utils'
 import type { Application } from '@/api/types'
 
@@ -80,7 +83,22 @@ export function Sidebar({
   const [filter, setFilter] = useState<StatusFilter>('all')
   const [collapsed, setCollapsed] = useState<Set<string>>(readCollapsed)
   const [favorites, setFavorites] = useState<Set<string>>(readFavorites)
+  const [open, setOpen] = useState(readSidebarOpen)
   const searchRef = useRef<HTMLInputElement>(null)
+  const focusOnOpen = useRef(false)
+
+  const showSidebar = (next: boolean) => {
+    writeSidebarOpen(next)
+    setOpen(next)
+  }
+
+  // The search input is unmounted while collapsed, so `/` cannot focus it in the same tick.
+  useEffect(() => {
+    if (open && focusOnOpen.current) {
+      focusOnOpen.current = false
+      searchRef.current?.focus()
+    }
+  }, [open])
 
   const toggleFavorite = (name: string) => {
     setFavorites((prev) => {
@@ -177,7 +195,12 @@ export function Sidebar({
       // Not `chord`: on some layouts `/` itself needs Shift.
       if (event.key === '/' && !typing && !event.metaKey && !event.ctrlKey) {
         event.preventDefault()
-        searchRef.current?.focus()
+        if (open) {
+          searchRef.current?.focus()
+        } else {
+          focusOnOpen.current = true
+          showSidebar(true)
+        }
         return
       }
       if (typing && event.key === 'Escape') {
@@ -205,13 +228,21 @@ export function Sidebar({
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [navigable, selected, onSelect])
+  }, [navigable, selected, onSelect, open])
 
   const chips: { key: StatusFilter; label: string; count: number }[] = [
     { key: 'all', label: 'All', count: searched.length },
     { key: 'attention', label: 'Attention', count: attentionCount },
     { key: 'healthy', label: 'Healthy', count: searched.length - attentionCount },
   ]
+
+  if (!open) {
+    return (
+      <aside className="flex w-10 shrink-0 flex-col items-center border-r border-ui-hairline bg-ui-sidebar pt-3.5">
+        <ToggleButton open={false} onClick={() => showSidebar(true)} />
+      </aside>
+    )
+  }
 
   return (
     <aside className="flex min-h-0 w-[296px] shrink-0 flex-col border-r border-ui-hairline bg-ui-sidebar">
@@ -236,6 +267,7 @@ export function Sidebar({
             ))}
           </SelectContent>
         </Select>
+        <ToggleButton open onClick={() => showSidebar(false)} />
       </div>
 
       <div className="px-3.5 pb-2.5">
@@ -367,6 +399,22 @@ export function Sidebar({
         )}
       </div>
     </aside>
+  )
+}
+
+function ToggleButton({ open, onClick }: { open: boolean; onClick: () => void }) {
+  const label = open ? 'Collapse sidebar' : 'Expand sidebar'
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={label}
+      aria-label={label}
+      aria-expanded={open}
+      className="rounded-md p-1 text-ui-t4 hover:bg-ui-hover hover:text-ui-t3"
+    >
+      {open ? <PanelLeftClose className="size-4" /> : <PanelLeftOpen className="size-4" />}
+    </button>
   )
 }
 
