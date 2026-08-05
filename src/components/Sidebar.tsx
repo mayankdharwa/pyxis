@@ -17,6 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { PyxisMark } from '@/components/PyxisMark'
 import { classify, needsAttention, type Tone } from '@/lib/attention'
 import { readFavorites, writeFavorites } from '@/lib/favorites'
 import { groupByPrefix, readCollapsed, writeCollapsed } from '@/lib/groups'
@@ -244,10 +245,8 @@ export function Sidebar({
   return (
     <aside className="flex min-h-0 w-[296px] shrink-0 flex-col border-r border-ui-hairline bg-ui-sidebar">
       <div className="flex items-center gap-2 px-3.5 pt-3.5 pb-2.5">
-        <div className="grid size-[22px] place-items-center rounded-md border border-ui-accent text-[11px] font-semibold text-ui-accent">
-          A
-        </div>
-        <div className="text-[15px] font-medium tracking-[-0.01em] text-ui-text">Argo Lite</div>
+        <PyxisMark className="size-[19px] shrink-0 text-ui-accent" />
+        <div className="text-[15px] font-medium tracking-[-0.01em] text-ui-text">Pyxis</div>
         <Select value={cluster} onValueChange={onClusterChange}>
           <SelectTrigger
             aria-label="Filter by cluster"

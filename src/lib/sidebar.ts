@@ -1,4 +1,4 @@
-const STORAGE_KEY = 'argo-lite-sidebar'
+const STORAGE_KEY = 'pyxis-sidebar'
 
 export function readSidebarOpen(): boolean {
   return localStorage.getItem(STORAGE_KEY) !== 'collapsed'

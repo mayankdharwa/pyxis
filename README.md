@@ -1,4 +1,7 @@
-# Argo Lite
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/pyxis-lockup-dark.svg">
+  <img src="assets/pyxis-lockup.svg" alt="Pyxis — Guiding you through your clusters" width="336">
+</picture>
 
 A simplified, read-only ArgoCD UI for developers. One screen: pick an application,
 see what commit is deployed versus what is latest, and drill into its live Kubernetes
@@ -101,7 +104,7 @@ already do this.
 
 ```
 ┌────────────────┬───────────────────────────────────────────┐
-│ Argo Lite   ▾  │ ally-worker-prod  ● Healthy · Synced 26d  │  sticky
+│ Pyxis       ▾  │ ally-worker-prod  ● Healthy · Synced 26d  │  sticky
 │ Search     / ✕ │ default/charts · auto-sync · ns …         │
 │ All Attn Healthy├──────────────────────────────────────────┤
 │ ▾ ALLY       3 │ ▎drift / failed / degraded / syncing      │  only when wrong

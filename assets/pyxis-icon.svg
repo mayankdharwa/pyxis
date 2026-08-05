@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Pyxis">
+  <path d="M33.5 52 L33.5 14 L54 52 Z" fill="#16204A"></path>
+  <path d="M28.5 52 L28.5 24 L10 52 Z" fill="#3358E8"></path>
+  <path d="M8 57 L56 57" stroke="#16204A" stroke-width="3.4" stroke-linecap="round"></path>
+  <path d="M46,6 C47,12.8 48.2,14 55,15 C48.2,16 47,17.2 46,24 C45,17.2 43.8,16 37,15 C43.8,14 45,12.8 46,6 Z" fill="#16204A"></path>
+</svg>

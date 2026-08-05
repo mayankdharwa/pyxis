@@ -32,7 +32,7 @@ export function groupByPrefix(apps: Application[]): AppGroup[] {
     .sort((a, b) => a.key.localeCompare(b.key))
 }
 
-const STORAGE_KEY = 'argo-lite-collapsed-groups'
+const STORAGE_KEY = 'pyxis-collapsed-groups'
 
 export function readCollapsed(): Set<string> {
   return readStringSet(STORAGE_KEY)
