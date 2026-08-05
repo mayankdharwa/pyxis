@@ -20,6 +20,7 @@ import {
 import { classify, needsAttention, type Tone } from '@/lib/attention'
 import { readFavorites, writeFavorites } from '@/lib/favorites'
 import { groupByPrefix, readCollapsed, writeCollapsed } from '@/lib/groups'
+import { dialogOpen, isTyping } from '@/lib/keys'
 import { compactAge } from '@/lib/units'
 import { ALL_CLUSTERS } from '@/lib/clusters'
 import { readSidebarOpen, writeSidebarOpen } from '@/lib/sidebar'
@@ -182,15 +183,11 @@ export function Sidebar({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null
-      const typing =
-        target instanceof HTMLInputElement ||
-        target instanceof HTMLTextAreaElement ||
-        target?.isContentEditable
+      const typing = isTyping(event)
 
       // This listener is on window, so it fires even while the resource sheet has focus.
       // Without this the sidebar would keep reordering the page behind an open sheet.
-      if (document.querySelector('[role="dialog"]')) return
+      if (dialogOpen()) return
 
       // Not `chord`: on some layouts `/` itself needs Shift.
       if (event.key === '/' && !typing && !event.metaKey && !event.ctrlKey) {

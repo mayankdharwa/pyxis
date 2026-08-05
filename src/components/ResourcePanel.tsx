@@ -31,6 +31,7 @@ import {
   type ColumnSpec,
 } from '@/lib/columns'
 import { HEALTH_DOT, isUnhealthy } from '@/lib/health'
+import { dialogOpen, isTyping } from '@/lib/keys'
 import {
   apiPodUids,
   groupByKind,
@@ -109,7 +110,7 @@ const TAB_GAP = 2
  * the measured twin, so any width it carries is one the fit accounts for.
  */
 const OVERFLOW_TRIGGER_CLASS =
-  'ml-auto flex min-w-[124px] shrink-0 items-center justify-between gap-1.5 rounded-md border border-ui-btn-border px-3 py-1 text-[11.5px] text-ui-t3-dim hover:bg-ui-hover'
+  'ml-auto flex min-w-[124px] shrink-0 items-center justify-between rounded-md border border-ui-btn-border px-3 py-1 text-[11.5px] text-ui-t3-dim hover:bg-ui-hover'
 
 /**
  * Tabs that fit, then an overflow menu for the rest. Widths are measured rather than
@@ -349,22 +350,21 @@ function KindTable({
   // remounts per kind, so only the tab on screen has a listener bound.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      // Not a chord: Cmd/Ctrl+T is the browser's new tab, and preventDefault below would
-      // swallow it.
-      if (event.key !== 't' || event.metaKey || event.ctrlKey || event.altKey) return
-
-      const target = event.target as HTMLElement | null
-      if (
-        target instanceof HTMLInputElement ||
-        target instanceof HTMLTextAreaElement ||
-        target?.isContentEditable
-      ) {
+      // Only when the filter itself holds focus, and never preventDefault: Escape belongs
+      // to the sheet and to Radix's menus, both of which close on it.
+      if (event.key === 'Escape') {
+        if (document.activeElement === filterRef.current) filterRef.current?.blur()
         return
       }
 
+      // Not a chord: Cmd/Ctrl+T is the browser's new tab, and preventDefault below would
+      // swallow it.
+      if (event.key !== 't' || event.metaKey || event.ctrlKey || event.altKey) return
+      if (isTyping(event)) return
+
       // The resource sheet covers the table; pulling focus behind it would strand the
       // caret somewhere the operator cannot see.
-      if (document.querySelector('[role="dialog"]')) return
+      if (dialogOpen()) return
 
       event.preventDefault()
       filterRef.current?.focus()
