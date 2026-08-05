@@ -174,3 +174,7 @@ npm run build    # tsc -b && vite build
 npm run lint     # oxlint
 ```
 
+## License
+
+[Apache 2.0](LICENSE) — the same licence Argo CD itself carries.
+
