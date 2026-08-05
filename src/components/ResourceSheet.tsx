@@ -151,6 +151,28 @@ function LogsTab({ app, pod }: { app: string; pod: ResourceNode }) {
   const selected = container ?? containers[0]
   const { data: lines, error, isFetching } = usePodLogs(app, pod, selected)
 
+  // Follow the tail, but only while the reader is already there. Logs refetch every 10s,
+  // so scrolling down unconditionally would snatch the view back mid-read.
+  const pinned = useRef(true)
+
+  const onScroll = () => {
+    const el = paneRef.current
+    if (!el) return
+    // A few pixels of slack: a part-scrolled last line still counts as being at the end.
+    pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24
+  }
+
+  useEffect(() => {
+    const el = paneRef.current
+    if (el && pinned.current) el.scrollTop = el.scrollHeight
+  }, [lines, paneRef])
+
+  // A different stream starts pinned again, so switching container lands on its end
+  // rather than inheriting a scroll position from the container just left.
+  useEffect(() => {
+    pinned.current = true
+  }, [pod.name, selected])
+
   return (
     <>
       <div className="flex items-center gap-2 px-4 pt-3">
@@ -176,6 +198,7 @@ function LogsTab({ app, pod }: { app: string; pod: ResourceNode }) {
       <div
         ref={paneRef}
         tabIndex={0}
+        onScroll={onScroll}
         role="region"
         aria-label={`Logs for ${pod.name}`}
         className="scroll-themed mx-4 mt-3 mb-4 min-h-0 flex-1 overflow-auto rounded-md border border-ui-hairline bg-ui-bg"
