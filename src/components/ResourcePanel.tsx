@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, Check, ChevronsUpDown, Copy, RotateCw } from 'lucide-react'
 import {
   DropdownMenu,
@@ -173,6 +173,36 @@ function KindTable({
   const [workload, setWorkload] = useState(ALL_WORKLOADS)
   const [sort, setSort] = useState<Sort | null>(null)
   const [hidden, setHidden] = useState<Set<string>>(new Set())
+  const filterRef = useRef<HTMLInputElement>(null)
+
+  // `t` focuses this tab's filter, the way `/` focuses the sidebar search. The table
+  // remounts per kind, so only the tab on screen has a listener bound.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      // Not a chord: Cmd/Ctrl+T is the browser's new tab, and preventDefault below would
+      // swallow it.
+      if (event.key !== 't' || event.metaKey || event.ctrlKey || event.altKey) return
+
+      const target = event.target as HTMLElement | null
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target?.isContentEditable
+      ) {
+        return
+      }
+
+      // The resource sheet covers the table; pulling focus behind it would strand the
+      // caret somewhere the operator cannot see.
+      if (document.querySelector('[role="dialog"]')) return
+
+      event.preventDefault()
+      filterRef.current?.focus()
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
 
   const visibleSpecs = specs.filter((spec) => !hidden.has(spec.id))
   const template = gridTemplate(visibleSpecs)
@@ -257,10 +287,11 @@ function KindTable({
       <div className="flex items-center justify-between gap-2 px-3.5 py-2">
         <div className="flex items-center gap-2">
           <input
+            ref={filterRef}
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
-            placeholder={`Filter ${group.label.toLowerCase()}`}
-            className="h-7 w-[150px] rounded-md border border-ui-input-border bg-ui-input-bg px-2 text-[12px] text-ui-text placeholder:text-ui-t4-dim focus-visible:border-ui-accent"
+            placeholder={`Filter ${group.label.toLowerCase()}    t`}
+            className="h-7 w-[225px] rounded-md border border-ui-input-border bg-ui-input-bg px-2 text-[12px] text-ui-text placeholder:text-ui-t4-dim focus-visible:border-ui-accent"
           />
           {isPods && workloadOptions.length > 0 && (
             <ToggleGroup
