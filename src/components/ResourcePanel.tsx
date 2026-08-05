@@ -13,6 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import {
   cellMeasure,
   columnsFor,
@@ -22,7 +23,15 @@ import {
   type ColumnSpec,
 } from '@/lib/columns'
 import { HEALTH_DOT, isUnhealthy } from '@/lib/health'
-import { groupByKind, kindSlug, type KindGroup } from '@/lib/resources'
+import {
+  apiPodUids,
+  groupByKind,
+  indexByUid,
+  kindSlug,
+  podWorkload,
+  type KindGroup,
+  type PodWorkload,
+} from '@/lib/resources'
 import { compactAge, restartTier, sharedPrefix } from '@/lib/units'
 import { absoluteTime, pluralize } from '@/lib/format'
 import { useCopy } from '@/lib/clipboard'
@@ -71,6 +80,7 @@ export function ResourcePanel({
               // Remount per kind so filter/sort/visibility reset without an effect.
               key={active.kind}
               group={active}
+              allNodes={tree?.nodes ?? []}
               stale={stale}
               onInspect={onInspect}
             />
@@ -141,19 +151,26 @@ interface Sort {
 
 /** Sentinel for the unfiltered case; Radix Select cannot hold an empty string value. */
 const ALL_STATUSES = '__all__'
+const ALL_WORKLOADS = '__all__'
+/** Fixed order, not alphabetical — these are known categories, not arbitrary node data. */
+const WORKLOAD_KINDS: PodWorkload[] = ['Api', 'Job', 'CronJob', 'Worker', 'Other']
 
 function KindTable({
   group,
+  allNodes,
   stale,
   onInspect,
 }: {
   group: KindGroup
+  /** Full resource tree, not just this kind's nodes — a pod's Job owner lives outside it. */
+  allNodes: ResourceNode[]
   stale: boolean
   onInspect: (node: ResourceNode) => void
 }) {
   const specs = useMemo(() => columnsFor(group.kind, group.nodes), [group.kind, group.nodes])
   const [filter, setFilter] = useState('')
   const [status, setStatus] = useState(ALL_STATUSES)
+  const [workload, setWorkload] = useState(ALL_WORKLOADS)
   const [sort, setSort] = useState<Sort | null>(null)
   const [hidden, setHidden] = useState<Set<string>>(new Set())
 
@@ -162,6 +179,7 @@ function KindTable({
 
   // Only kinds that report a status reason get the filter — pods, in practice.
   const statusSpec = specs.find((spec) => spec.role === 'status')
+  const isPods = group.kind === 'Pod'
 
   const statusOptions = useMemo(() => {
     if (!statusSpec) return []
@@ -176,10 +194,31 @@ function KindTable({
     return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0]))
   }, [group.nodes, statusSpec, status])
 
+  const nodesByUid = useMemo(() => indexByUid(allNodes), [allNodes])
+  const apiPods = useMemo(() => apiPodUids(allNodes), [allNodes])
+
+  const workloadOptions = useMemo(() => {
+    if (!isPods) return []
+    const counts = new Map<PodWorkload, number>()
+    for (const node of group.nodes) {
+      const kind = podWorkload(node, nodesByUid, apiPods)
+      counts.set(kind, (counts.get(kind) ?? 0) + 1)
+    }
+    if (workload !== ALL_WORKLOADS && !counts.has(workload as PodWorkload)) {
+      counts.set(workload as PodWorkload, 0)
+    }
+    return WORKLOAD_KINDS.filter((kind) => counts.has(kind)).map(
+      (kind) => [kind, counts.get(kind) ?? 0] as const,
+    )
+  }, [isPods, group.nodes, nodesByUid, apiPods, workload])
+
   const rows = useMemo(() => {
     const q = filter.trim().toLowerCase()
     const matched = group.nodes.filter((node) => {
       if (status !== ALL_STATUSES && statusSpec && rawInfo(node, statusSpec.info) !== status) {
+        return false
+      }
+      if (isPods && workload !== ALL_WORKLOADS && podWorkload(node, nodesByUid, apiPods) !== workload) {
         return false
       }
       if (!q) return true
@@ -202,7 +241,7 @@ function KindTable({
           : String(av).localeCompare(String(bv))
       return sort.desc ? -cmp : cmp
     })
-  }, [group.nodes, filter, status, statusSpec, sort, specs])
+  }, [group.nodes, filter, status, isPods, workload, nodesByUid, apiPods, statusSpec, sort, specs])
 
   // asc → desc → unsorted
   const toggleSort = (id: string) =>
@@ -215,66 +254,102 @@ function KindTable({
 
   return (
     <>
-      <div className="flex items-center justify-end gap-2 px-3.5 py-2">
-        {statusSpec && statusOptions.length > 0 && (
-          <Select value={status} onValueChange={setStatus}>
-            <SelectTrigger
-              // size, not an h-* class: the base height is data-[size=default]:h-8, which
-              // a plain h-7 cannot override — different modifier chain, so tailwind-merge
-              // keeps both and the attribute selector wins.
+      <div className="flex items-center justify-between gap-2 px-3.5 py-2">
+        <div className="flex items-center gap-2">
+          <input
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder={`Filter ${group.label.toLowerCase()}`}
+            className="h-7 w-[150px] rounded-md border border-ui-input-border bg-ui-input-bg px-2 text-[12px] text-ui-text placeholder:text-ui-t4-dim focus-visible:border-ui-accent"
+          />
+          {isPods && workloadOptions.length > 0 && (
+            <ToggleGroup
+              type="single"
+              spacing={0}
+              variant="outline"
               size="sm"
-              aria-label="Filter by status"
-              className={cn(
-                'w-[170px] gap-1 rounded-md border-ui-input-border bg-ui-input-bg text-[12px]',
-                status === ALL_STATUSES ? 'text-ui-t3-dim' : 'text-ui-text',
-              )}
+              value={workload}
+              // Radix deselects a re-clicked item, handing back ""; fall through to "all"
+              // rather than leaving the filter with nothing pressed.
+              onValueChange={(value) => setWorkload(value || ALL_WORKLOADS)}
+              aria-label="Filter by workload"
+              className="rounded-md"
             >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL_STATUSES}>
-                All statuses
-                <span className="ml-1 text-ui-t4">{group.nodes.length}</span>
-              </SelectItem>
-              {statusOptions.map(([value, count]) => (
-                <SelectItem key={value} value={value}>
-                  {value}
-                  <span className="ml-1 text-ui-t4">{count}</span>
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-        <input
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          placeholder={`Filter ${group.label.toLowerCase()}`}
-          className="h-7 w-[150px] rounded-md border border-ui-input-border bg-ui-input-bg px-2 text-[12px] text-ui-text placeholder:text-ui-t4-dim focus-visible:border-ui-accent"
-        />
-        <DropdownMenu>
-          <DropdownMenuTrigger className="flex items-center gap-1.5 rounded-md border border-ui-btn-border px-2.5 py-1 text-[11.5px] text-ui-t3-dim hover:bg-ui-hover">
-            <ChevronsUpDown className="size-3" />
-            Columns
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            {specs
-              .filter((spec) => spec.role !== 'name')
-              .map((spec) => (
-                <DropdownMenuItem
-                  key={spec.id}
-                  onSelect={(event) => {
-                    // Keep the menu open so several columns can be toggled at once.
-                    event.preventDefault()
-                    toggleColumn(spec.id)
-                  }}
-                  className="gap-2 text-[12.5px]"
+              <ToggleGroupItem
+                value={ALL_WORKLOADS}
+                className="border-ui-btn-border text-[11.5px] text-ui-t4 hover:bg-transparent hover:text-ui-t3 data-[state=on]:bg-ui-accent-chip data-[state=on]:text-ui-accent"
+              >
+                All
+                <span className="ml-1 text-ui-t4-dim">{group.nodes.length}</span>
+              </ToggleGroupItem>
+              {workloadOptions.map(([value, count]) => (
+                <ToggleGroupItem
+                  key={value}
+                  value={value}
+                  className="border-ui-btn-border text-[11.5px] text-ui-t4 hover:bg-transparent hover:text-ui-t3 data-[state=on]:bg-ui-accent-chip data-[state=on]:text-ui-accent"
                 >
-                  <Check className={cn('size-3', hidden.has(spec.id) && 'opacity-0')} />
-                  {spec.header}
-                </DropdownMenuItem>
+                  {value}
+                  <span className="ml-1 text-ui-t4-dim">{count}</span>
+                </ToggleGroupItem>
               ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
+            </ToggleGroup>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          {statusSpec && statusOptions.length > 0 && (
+            <Select value={status} onValueChange={setStatus}>
+              <SelectTrigger
+                // size, not an h-* class: the base height is data-[size=default]:h-8, which
+                // a plain h-7 cannot override — different modifier chain, so tailwind-merge
+                // keeps both and the attribute selector wins.
+                size="sm"
+                aria-label="Filter by status"
+                className={cn(
+                  'w-[170px] gap-1 rounded-md border-ui-input-border bg-ui-input-bg text-[12px]',
+                  status === ALL_STATUSES ? 'text-ui-t3-dim' : 'text-ui-text',
+                )}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL_STATUSES}>
+                  All statuses
+                  <span className="ml-1 text-ui-t4">{group.nodes.length}</span>
+                </SelectItem>
+                {statusOptions.map(([value, count]) => (
+                  <SelectItem key={value} value={value}>
+                    {value}
+                    <span className="ml-1 text-ui-t4">{count}</span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          <DropdownMenu>
+            <DropdownMenuTrigger className="flex items-center gap-1.5 rounded-md border border-ui-btn-border px-2.5 py-1 text-[11.5px] text-ui-t3-dim hover:bg-ui-hover">
+              <ChevronsUpDown className="size-3" />
+              Columns
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {specs
+                .filter((spec) => spec.role !== 'name')
+                .map((spec) => (
+                  <DropdownMenuItem
+                    key={spec.id}
+                    onSelect={(event) => {
+                      // Keep the menu open so several columns can be toggled at once.
+                      event.preventDefault()
+                      toggleColumn(spec.id)
+                    }}
+                    className="gap-2 text-[12.5px]"
+                  >
+                    <Check className={cn('size-3', hidden.has(spec.id) && 'opacity-0')} />
+                    {spec.header}
+                  </DropdownMenuItem>
+                ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </div>
 
       <div
@@ -303,17 +378,17 @@ function KindTable({
 
       {rows.length === 0 ? (
         <EmptyState
-          label={
-            // Name the filter that emptied the table, so a zero-count status selection
-            // does not read as "this application has no pods".
-            status !== ALL_STATUSES && filter
-              ? `No ${group.label.toLowerCase()} are ${status} and match “${filter}”`
-              : status !== ALL_STATUSES
-                ? `No ${group.label.toLowerCase()} are ${status}`
-                : filter
-                  ? `No ${group.label.toLowerCase()} match “${filter}”`
-                  : `No ${group.label.toLowerCase()} for this application`
-          }
+          label={(() => {
+            // Name the filter(s) that emptied the table, so a zero-count selection does
+            // not read as "this application has no pods".
+            const reasons: string[] = []
+            if (workload !== ALL_WORKLOADS) reasons.push(`are ${workload}`)
+            if (status !== ALL_STATUSES) reasons.push(`are ${status}`)
+            if (filter) reasons.push(`match “${filter}”`)
+            return reasons.length
+              ? `No ${group.label.toLowerCase()} ${reasons.join(' and ')}`
+              : `No ${group.label.toLowerCase()} for this application`
+          })()}
         />
       ) : (
         rows.map((node) => (

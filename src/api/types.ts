@@ -119,6 +119,10 @@ export interface ResourceNode extends ResourceRef {
   resourceVersion?: string
   networkingInfo?: {
     targetLabels?: Record<string, string>
+    /** What an Ingress or Service resolves to — a Service's backing pods, an Ingress's backing Service. */
+    targetRefs?: ResourceRef[]
+    /** A pod's own labels, present so a Service's `targetLabels` selector can be matched against it. */
+    labels?: Record<string, string>
     externalURLs?: string[]
   }
 }
