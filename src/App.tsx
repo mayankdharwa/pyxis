@@ -209,8 +209,8 @@ function ApiErrorState({ message }: { message: string }) {
         </div>
         <p className="mt-1.5 text-[12px] break-words text-ui-warn-body">{message}</p>
         <p className="mt-1.5 text-[11.5px] text-ui-warn-faint">
-          Check ARGOCD_SERVER and ARGOCD_TOKEN in .env.local. An expired session token
-          returns 401.
+          Check the server URL and token: re-run ./pyxis add, or edit .env.local if you
+          started with npm run dev. An expired session token returns 401.
         </p>
       </div>
     </div>
