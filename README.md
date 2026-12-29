@@ -49,10 +49,14 @@ access to Argo CD itself.
 You will need Node 22 or newer, and an Argo CD instance with a token that can read it.
 
 ```sh
-npm install
-cp .env.example .env.local   # then fill in ARGOCD_SERVER and ARGOCD_TOKEN
-npm run dev                  # http://localhost:5273
+./pyxis add staging https://argocd.example.internal   # prompts for the token
+./pyxis connect staging                               # http://localhost:5273
 ```
+
+`add` as many instances as you like. When a token expires, `./pyxis add staging` asks for
+a new one and keeps the saved URL; pass a URL as well to change both.
+`connect` installs dependencies when needed and takes the first free port from 5273 up.
+To choose the port yourself, pass it last: `./pyxis connect staging 8000`.
 
 Generate a token with:
 
@@ -64,9 +68,16 @@ argocd account generate-token --account <account>
 > instance accepts as a bearer token.
 
 Requests go to the dev server, which forwards them to Argo CD and attaches the token
-there — it stays on the server, and `.env.local` is gitignored.
+there — it stays on the server. Saved instances live in `.env.pyxis.local`, which is
+gitignored and readable only by you.
+
+To skip the CLI, copy `.env.example` to `.env.local`, fill it in, and use `npm install`
+and `npm run dev`.
 
 ### Docker
+
+The container reads `ARGOCD_SERVER` and `ARGOCD_TOKEN` from an env file, so copy
+`.env.example` to `.env.local` and fill it in first.
 
 ```sh
 docker build -t pyxis .
@@ -169,7 +180,7 @@ React Router · `yaml` · Inter
 ## Scripts
 
 ```sh
-npm run dev      # dev server on :5273
+npm run dev      # dev server on :5273, using .env.local
 npm run build    # tsc -b && vite build
 npm run lint     # oxlint
 ```

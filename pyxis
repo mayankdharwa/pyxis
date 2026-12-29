@@ -1,0 +1,148 @@
+#!/usr/bin/env node
+// Saves Argo CD instances and starts the dev server against one of them.
+import { spawn, spawnSync } from 'node:child_process'
+import { chmodSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { createInterface } from 'node:readline'
+import { Writable } from 'node:stream'
+import { fileURLToPath } from 'node:url'
+
+const ROOT = fileURLToPath(new URL('.', import.meta.url))
+
+// JSON, despite the name. The name matters because this file holds tokens:
+// `*.local` keeps it out of git and Docker images, and `.env.*` is on Vite's
+// deny list, so the dev server will not hand it to a browser.
+const CONFIG_NAME = '.env.pyxis.local'
+const CONFIG = ROOT + CONFIG_NAME
+
+const USAGE = `Usage:
+  ./pyxis add <name> <argocd-server-url>   save an instance (prompts for its token)
+  ./pyxis add <name>                       replace a saved instance's token
+  ./pyxis connect <name> [port]            start Pyxis against a saved instance`
+
+function fail(message) {
+  console.error(message)
+  process.exit(1)
+}
+
+function readConfig() {
+  if (!existsSync(CONFIG)) return {}
+  try {
+    return JSON.parse(readFileSync(CONFIG, 'utf8'))
+  } catch {
+    // The parser's own message can quote the file, and so a token.
+    fail(`${CONFIG_NAME} is not valid JSON. Fix or delete it, then try again.`)
+  }
+}
+
+function writeConfig(config) {
+  // `mode` only applies when the file is created, so tighten existing ones first.
+  if (existsSync(CONFIG)) chmodSync(CONFIG, 0o600)
+  writeFileSync(CONFIG, JSON.stringify(config, null, 2) + '\n', { mode: 0o600 })
+}
+
+function parseServer(input) {
+  let url
+  try {
+    url = new URL(input.includes('://') ? input : `https://${input}`)
+  } catch {
+    fail(`Not a valid URL: ${input}`)
+  }
+  if (!['http:', 'https:'].includes(url.protocol)) fail('The server URL must be http or https.')
+  return (url.origin + url.pathname).replace(/\/+$/, '')
+}
+
+// Reads one line without echoing it. Piped input works too.
+function promptHidden(label) {
+  return new Promise((resolve) => {
+    const rl = createInterface({
+      input: process.stdin,
+      output: new Writable({ write: (_chunk, _encoding, done) => done() }),
+      terminal: process.stdin.isTTY,
+      historySize: 0,
+    })
+    let answer = ''
+    process.stderr.write(label)
+    rl.once('line', (line) => {
+      answer = line.trim()
+      rl.close()
+    })
+    rl.once('SIGINT', () => {
+      process.stderr.write('\n')
+      process.exit(130)
+    })
+    rl.once('close', () => {
+      process.stderr.write('\n')
+      resolve(answer)
+    })
+  })
+}
+
+async function add(name, server) {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)) {
+    fail('Names may only contain letters, digits, ".", "_" and "-", and must start with a letter or digit.')
+  }
+  const config = readConfig()
+  const saved = Object.hasOwn(config, name) ? config[name] : undefined
+  if (!server && !saved) {
+    fail(`No instance named "${name}" yet, so it needs a URL: ./pyxis add ${name} <argocd-server-url>`)
+  }
+  const url = server ? parseServer(server) : saved.server
+  const token = await promptHidden(`Argo CD token for ${name} at ${url} (input hidden): `)
+  if (!token) fail('No token given, nothing saved.')
+
+  const verb = saved ? 'Updated' : 'Added'
+  writeConfig({ ...config, [name]: { server: url, token } })
+  console.log(`${verb} ${name} (${url}). Start it with: ./pyxis connect ${name}`)
+}
+
+function installIfNeeded() {
+  // npm touches node_modules/.package-lock.json on install, so this also catches
+  // dependency changes after a pull.
+  const installed = ROOT + 'node_modules/.package-lock.json'
+  if (existsSync(installed) && statSync(ROOT + 'package-lock.json').mtimeMs <= statSync(installed).mtimeMs) return
+  const { status } = spawnSync('npm', ['install'], { cwd: ROOT, stdio: 'inherit' })
+  if (status !== 0) process.exit(status ?? 1)
+}
+
+function connect(name, port) {
+  const config = readConfig()
+  if (!Object.hasOwn(config, name)) {
+    const names = Object.keys(config)
+    fail(
+      `No instance named "${name}". ` +
+        (names.length ? `Saved: ${names.join(', ')}` : 'Add one with: ./pyxis add <name> <argocd-server-url>'),
+    )
+  }
+  if (port !== undefined && !(/^\d+$/.test(port) && Number(port) >= 1 && Number(port) <= 65535)) {
+    fail(`Not a valid port: ${port}`)
+  }
+
+  installIfNeeded()
+
+  const { server, token } = config[name]
+  console.log(`Connecting to ${name} (${server})`)
+  // An explicit port is used or fails; otherwise Vite takes the first free one
+  // counting up from its default. These variables win over .env.local.
+  const args = port ? ['--port', port, '--strictPort'] : []
+  const child = spawn(process.execPath, [ROOT + 'node_modules/vite/bin/vite.js', ...args], {
+    cwd: ROOT,
+    stdio: 'inherit',
+    env: { ...process.env, ARGOCD_SERVER: server, ARGOCD_TOKEN: token },
+  })
+  // Ctrl-C reaches Vite directly through the terminal; stay alive until it exits.
+  process.on('SIGINT', () => {})
+  for (const signal of ['SIGTERM', 'SIGHUP']) process.on(signal, () => child.kill(signal))
+  child.on('exit', (code, signal) => process.exit(code ?? (signal === 'SIGINT' ? 130 : 1)))
+}
+
+const [command, ...args] = process.argv.slice(2)
+
+if (command === 'add' && (args.length === 1 || args.length === 2)) {
+  await add(...args)
+} else if (command === 'connect' && (args.length === 1 || args.length === 2)) {
+  connect(...args)
+} else if (['help', '--help', '-h'].includes(command)) {
+  console.log(USAGE)
+} else {
+  fail(USAGE)
+}

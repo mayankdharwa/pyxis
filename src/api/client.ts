@@ -42,7 +42,7 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   if (!contentType.includes('json')) {
     throw new ApiError(
       res.status,
-      'Expected JSON but got HTML — the dev proxy is not pointing at an ArgoCD server. Set ARGOCD_SERVER in .env.local and restart.',
+      'Expected JSON but got HTML — the dev proxy is not pointing at an ArgoCD server. Start it with ./pyxis connect <name>, or set ARGOCD_SERVER in .env.local and restart.',
     )
   }
 
